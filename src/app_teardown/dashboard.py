@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from .models import TeardownRun
+from .report_generator import load_user_notes
 from .utils import safe_join
 
 
@@ -71,6 +72,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 .hidden { display: none !important; }
+.sr-copy-buf { position: fixed; left: -9999px; top: 0; opacity: 0; pointer-events: none; }
 
 /* Slim Left Rail + Spacious Canvas (Linear style) */
 .shell {
@@ -126,6 +128,12 @@ aside.rail {
   text-decoration: none;
   font-size: 13px;
   font-weight: 500;
+  width: 100%;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
 }
 .rail-link:hover { color: var(--ink); background: var(--surface); }
 .rail-link.active { color: var(--ink); background: var(--surface); }
@@ -360,6 +368,150 @@ header.topbar {
 .lightbox img { max-width: 94vw; max-height: 85vh; border-radius: 10px; }
 .lightbox-caption { color: #cbd5e1; margin-top: 12px; font-size: 13px; }
 
+/* Low-Evidence Banner & Spike Questions */
+.alert-banner {
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-radius: var(--radius);
+  padding: 14px 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.alert-banner-title { font-size: 13px; font-weight: 600; color: var(--amber); margin-bottom: 3px; }
+.alert-banner-body { font-size: 12.5px; color: var(--ink-dim); }
+.spike-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.spike-item {
+  font-size: 13px;
+  color: var(--ink);
+  padding: 8px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.spike-id { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); margin-right: 8px; }
+
+/* Pin Micro-Buttons */
+.pin-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+}
+.pin-btn:hover { color: var(--ink); border-color: var(--border-hover); background: var(--surface-hover); }
+.pin-btn.pinned { color: var(--emerald); border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.08); }
+.app-head-right { display: flex; align-items: center; gap: 10px; }
+.ref-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.kit-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 4px; }
+
+/* Slide-Over Agent Notes Drawer */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 8, 12, 0.56);
+  z-index: 900;
+  display: none;
+}
+.drawer-backdrop.open { display: block; }
+.notes-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 400px;
+  max-width: 92vw;
+  height: 100vh;
+  background: var(--rail);
+  border-left: 1px solid var(--border);
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  transition: transform 0.18s ease-out;
+}
+.notes-drawer.open { transform: translateX(0); }
+.drawer-hd {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.drawer-hd h2 { margin: 0; font-size: 14.5px; font-weight: 600; }
+.drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.drawer-label { font-size: 11.5px; font-weight: 500; color: var(--muted); margin-bottom: 6px; display: block; }
+.drawer-textarea {
+  width: 100%;
+  min-height: 70px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  font-family: inherit;
+  resize: vertical;
+}
+.drawer-textarea:focus { outline: 1px solid var(--ink-dim); }
+.notes-list { display: flex; flex-direction: column; gap: 10px; }
+.notes-empty { font-size: 12.5px; color: var(--muted); padding: 14px; border: 1px dashed var(--border); border-radius: 9px; text-align: center; }
+.note-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.note-card-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.note-card-title { font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-ev { font-size: 10.5px; font-family: ui-monospace, monospace; color: var(--emerald); }
+.note-card-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.note-select {
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-family: inherit;
+}
+.note-remove {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.note-remove:hover { color: var(--rose); }
+.drawer-foot {
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.drawer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.drawer-status { font-size: 11.5px; color: var(--emerald); min-height: 16px; }
+
 @media (max-width: 960px) {
   .shell { grid-template-columns: 1fr; }
   aside.rail { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
@@ -412,6 +564,315 @@ _DASHBOARD_JS = """/* App Teardown Workbench - Minimalist safe DOM renderer (cre
   var domainEv = Array.isArray(runData.domain_evidence) ? runData.domain_evidence : [];
   var domainRefs = Array.isArray(runData.domain_references) ? runData.domain_references : [];
   var freeKits = Array.isArray(runData.free_asset_kits) ? runData.free_asset_kits : [];
+  var spikeQuestions = Array.isArray(runData.spike_questions) ? runData.spike_questions : [];
+  var confidence = (ca && ca.evidence_confidence) ? ca.evidence_confidence : null;
+
+  // Local Pin & Notes State (non-sensitive local research notes only, no auth/PII)
+  var storageKey = "app_teardown_notes_v1::" + String(runData.run_id || runData.campaign_name || "default");
+  var initialNotes = (runData._initial_user_notes && typeof runData._initial_user_notes === "object")
+    ? runData._initial_user_notes
+    : { general_note: "", notes: [] };
+  var notesState = {
+    general_note: String(initialNotes.general_note || "").slice(0, 2000),
+    notes: Array.isArray(initialNotes.notes) ? initialNotes.notes.slice(0, 200) : []
+  };
+  try {
+    var savedRaw = window.localStorage ? window.localStorage.getItem(storageKey) : null;
+    if (savedRaw) {
+      var parsed = JSON.parse(savedRaw);
+      if (parsed && typeof parsed === "object") {
+        notesState.general_note = String(parsed.general_note || notesState.general_note || "").slice(0, 2000);
+        if (Array.isArray(parsed.notes)) {
+          notesState.notes = parsed.notes.slice(0, 200);
+        }
+      }
+    }
+  } catch (e) {
+    // Ignore storage access errors under strict file:// policies
+  }
+
+  function persistNotes() {
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem(storageKey, JSON.stringify(notesState));
+      }
+    } catch (e) {
+      // Ignore storage quota / privacy mode errors
+    }
+    syncNoteBadges();
+  }
+
+  function findNoteById(id) {
+    for (var i = 0; i < notesState.notes.length; i++) {
+      if (notesState.notes[i] && notesState.notes[i].id === id) return notesState.notes[i];
+    }
+    return null;
+  }
+
+  var drawerEl = document.getElementById("notes-drawer");
+  var backdropEl = document.getElementById("drawer-backdrop");
+  var notesListEl = document.getElementById("notes-list");
+  var generalNoteInput = document.getElementById("general-note-input");
+  var drawerStatusEl = document.getElementById("drawer-status");
+  var notesToggleBtn = document.getElementById("notes-toggle");
+  var navCountNotes = document.getElementById("nav-count-notes");
+  var railNotesBtn = document.getElementById("rail-notes-btn");
+  var drawerCloseBtn = document.getElementById("drawer-close");
+  var copyBriefBtn = document.getElementById("copy-brief-btn");
+  var exportNotesBtn = document.getElementById("export-notes-btn");
+  var clearNotesBtn = document.getElementById("clear-notes-btn");
+  var statusTimer = null;
+  var clearArmTimer = null;
+  var clearArmed = false;
+
+  function showDrawerStatus(msg) {
+    if (!drawerStatusEl) return;
+    drawerStatusEl.textContent = msg;
+    if (statusTimer) clearTimeout(statusTimer);
+    statusTimer = setTimeout(function () {
+      if (drawerStatusEl) drawerStatusEl.textContent = "";
+    }, 3000);
+  }
+
+  function syncNoteBadges() {
+    var cnt = notesState.notes.length;
+    if (notesToggleBtn) notesToggleBtn.textContent = "Notes (" + cnt + ")";
+    if (navCountNotes) navCountNotes.textContent = String(cnt);
+    var btns = document.querySelectorAll(".pin-btn");
+    for (var i = 0; i < btns.length; i++) {
+      var bid = btns[i].getAttribute("data-pin-id");
+      var pinned = Boolean(bid && findNoteById(bid));
+      btns[i].classList.toggle("pinned", pinned);
+      btns[i].textContent = pinned ? "Pinned" : "+ Pin";
+    }
+  }
+
+  function openNotesDrawer(focusId) {
+    if (!drawerEl || !backdropEl) return;
+    renderNotesDrawer(focusId);
+    drawerEl.classList.add("open");
+    drawerEl.setAttribute("aria-hidden", "false");
+    backdropEl.classList.add("open");
+  }
+
+  function closeNotesDrawer() {
+    if (!drawerEl || !backdropEl) return;
+    drawerEl.classList.remove("open");
+    drawerEl.setAttribute("aria-hidden", "true");
+    backdropEl.classList.remove("open");
+  }
+
+  function pinItem(item) {
+    var existing = findNoteById(item.id);
+    if (!existing) {
+      notesState.notes.unshift({
+        id: String(item.id).slice(0, 64),
+        evidence_id: String(item.evidence_id || "").slice(0, 48),
+        target_type: String(item.target_type || "general"),
+        label: String(item.label || "").slice(0, 160),
+        decision: "adopt",
+        note: "",
+        updated_at: new Date().toISOString()
+      });
+      persistNotes();
+    }
+    openNotesDrawer(item.id);
+  }
+
+  function makePinBtn(item) {
+    var pinned = Boolean(findNoteById(item.id));
+    var b = el("button", {
+      type: "button",
+      class: pinned ? "pin-btn pinned" : "pin-btn",
+      "data-pin-id": item.id
+    }, pinned ? "Pinned" : "+ Pin");
+    b.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      pinItem(item);
+    });
+    return b;
+  }
+
+  function renderNotesDrawer(focusId) {
+    if (!notesListEl) return;
+    if (generalNoteInput && generalNoteInput.value !== notesState.general_note) {
+      generalNoteInput.value = notesState.general_note;
+    }
+    notesListEl.replaceChildren();
+    if (notesState.notes.length === 0) {
+      notesListEl.appendChild(el("div", { class: "notes-empty" },
+        "Pin any competitor, keyframe, subject photo, or free kit to capture your own notes and export them to your AI agent."
+      ));
+      syncNoteBadges();
+      return;
+    }
+    var focusTa = null;
+    notesState.notes.forEach(function (entry) {
+      var card = el("div", { class: "note-card" });
+      var hd = el("div", { class: "note-card-hd" });
+      hd.appendChild(el("span", { class: "note-card-title", title: entry.label || entry.id }, entry.label || entry.id));
+      if (entry.evidence_id) {
+        hd.appendChild(el("span", { class: "note-ev" }, entry.evidence_id));
+      }
+      card.appendChild(hd);
+
+      var ctrl = el("div", { class: "note-card-controls" });
+      var sel = el("select", { class: "note-select", "aria-label": "Decision" });
+      [["adopt", "Adopt"], ["avoid", "Avoid"], ["question", "Question"], ["idea", "Idea"], ["note", "Note"]].forEach(function (opt) {
+        var o = el("option", { value: opt[0] }, opt[1]);
+        if (entry.decision === opt[0]) o.selected = true;
+        sel.appendChild(o);
+      });
+      sel.addEventListener("change", function () {
+        entry.decision = sel.value;
+        entry.updated_at = new Date().toISOString();
+        persistNotes();
+      });
+      ctrl.appendChild(sel);
+
+      var rm = el("button", { type: "button", class: "note-remove" }, "Remove");
+      rm.addEventListener("click", function () {
+        notesState.notes = notesState.notes.filter(function (n) { return n.id !== entry.id; });
+        persistNotes();
+        renderNotesDrawer();
+      });
+      ctrl.appendChild(rm);
+      card.appendChild(ctrl);
+
+      var ta = el("textarea", {
+        class: "drawer-textarea",
+        rows: "2",
+        maxlength: "1000",
+        placeholder: "Write what to adopt, avoid, or test..."
+      });
+      ta.value = entry.note || "";
+      ta.addEventListener("input", function () {
+        entry.note = ta.value.slice(0, 1000);
+        entry.updated_at = new Date().toISOString();
+        persistNotes();
+      });
+      if (focusId && entry.id === focusId) focusTa = ta;
+      card.appendChild(ta);
+      notesListEl.appendChild(card);
+    });
+    syncNoteBadges();
+    if (focusTa) {
+      setTimeout(function () { focusTa.focus(); }, 40);
+    }
+  }
+
+  function buildAgentBriefMarkdown() {
+    var lines = [
+      "# Human Steering Notes (" + (runData.campaign_name || runData.run_id || "teardown") + ")",
+      "- Tech Stack: " + (brief && brief.selected_tech ? brief.selected_tech : "unspecified"),
+      "- Workflow Mode: " + (runData.workflow_mode || "standard"),
+      "- Evidence Confidence: " + (confidence ? String(confidence.level || "medium").toUpperCase() : "MEDIUM"),
+      ""
+    ];
+    if (notesState.general_note.trim()) {
+      lines.push("## Overall Direction");
+      lines.push(notesState.general_note.trim());
+      lines.push("");
+    }
+    lines.push("## Pinned Findings (" + notesState.notes.length + ")");
+    if (notesState.notes.length === 0) {
+      lines.push("- No pinned items yet.");
+    } else {
+      notesState.notes.forEach(function (n) {
+        var ev = n.evidence_id ? "[" + n.evidence_id + "] " : "";
+        var dec = String(n.decision || "note").toUpperCase();
+        lines.push("- **[" + dec + "]** " + ev + (n.label || n.id) + ": " + (n.note || "(pinned for reference)"));
+      });
+    }
+    return lines.join("\\n");
+  }
+
+  if (generalNoteInput) {
+    generalNoteInput.value = notesState.general_note;
+    generalNoteInput.addEventListener("input", function () {
+      notesState.general_note = generalNoteInput.value.slice(0, 2000);
+      persistNotes();
+    });
+  }
+  if (notesToggleBtn) notesToggleBtn.addEventListener("click", function () { openNotesDrawer(); });
+  if (railNotesBtn) railNotesBtn.addEventListener("click", function () { openNotesDrawer(); });
+  if (drawerCloseBtn) drawerCloseBtn.addEventListener("click", closeNotesDrawer);
+  if (backdropEl) backdropEl.addEventListener("click", closeNotesDrawer);
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") closeNotesDrawer();
+  });
+
+  if (copyBriefBtn) {
+    copyBriefBtn.addEventListener("click", function () {
+      var md = buildAgentBriefMarkdown();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(md).then(function () {
+          showDrawerStatus("Copied Markdown brief for your AI agent.");
+        }, function () {
+          showDrawerStatus("Clipboard blocked; use Export user_notes.json instead.");
+        });
+      } else {
+        var tmp = el("textarea", { class: "sr-copy-buf" });
+        tmp.value = md;
+        document.body.appendChild(tmp);
+        tmp.select();
+        try {
+          document.execCommand("copy");
+          showDrawerStatus("Copied Markdown brief for your AI agent.");
+        } catch (e) {
+          showDrawerStatus("Copy unavailable; use Export user_notes.json.");
+        }
+        document.body.removeChild(tmp);
+      }
+    });
+  }
+
+  if (exportNotesBtn) {
+    exportNotesBtn.addEventListener("click", function () {
+      var payload = {
+        schema_version: "1.4.0",
+        run_id: runData.run_id || "",
+        exported_at: new Date().toISOString(),
+        general_note: notesState.general_note,
+        notes: notesState.notes
+      };
+      try {
+        var blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+        var url = URL.createObjectURL(blob);
+        var a = el("a", { href: url, download: "user_notes.json" });
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        showDrawerStatus("Downloaded user_notes.json (run rebuild --notes-file to merge).");
+      } catch (e) {
+        showDrawerStatus("Download failed in this browser context.");
+      }
+    });
+  }
+
+  if (clearNotesBtn) {
+    clearNotesBtn.addEventListener("click", function () {
+      if (!clearArmed) {
+        clearArmed = true;
+        clearNotesBtn.textContent = "Confirm clear?";
+        if (clearArmTimer) clearTimeout(clearArmTimer);
+        clearArmTimer = setTimeout(function () {
+          clearArmed = false;
+          clearNotesBtn.textContent = "Clear";
+        }, 4000);
+        return;
+      }
+      clearArmed = false;
+      if (clearArmTimer) clearTimeout(clearArmTimer);
+      clearNotesBtn.textContent = "Clear";
+      notesState = { general_note: "", notes: [] };
+      if (generalNoteInput) generalNoteInput.value = "";
+      persistNotes();
+      renderNotesDrawer();
+      showDrawerStatus("Cleared local notes for this campaign.");
+    });
+  }
 
   // Theme Toggle (Dark default -> optional Light)
   var themeToggle = document.getElementById("theme-toggle");
@@ -459,11 +920,14 @@ _DASHBOARD_JS = """/* App Teardown Workbench - Minimalist safe DOM renderer (cre
 
   // 4 Calm KPI Tiles
   var kpiGrid = document.getElementById("kpi-grid");
+  var evConfSub = confidence && confidence.is_low_evidence
+    ? "LOW_EVIDENCE"
+    : (freeKits.length + " kits");
   [
     ["Competitors", String(ca.total_competitors || comps.length), String(ca.dominant_monetization || "-")],
     ["Keyframes", String(ca.total_gameplay_frames || 0), "SCN / TIM"],
     ["Subject Refs", String(domainRefs.length), domainEv.length + " sources"],
-    ["Evidence Score", String(ca.avg_evidence_score || 0), freeKits.length + " kits"]
+    ["Evidence Score", String(ca.avg_evidence_score || 0), evConfSub]
   ].forEach(function (item) {
     var tile = el("div", { class: "kpi-tile" });
     tile.appendChild(el("div", { class: "kpi-label" }, item[0]));
@@ -474,12 +938,44 @@ _DASHBOARD_JS = """/* App Teardown Workbench - Minimalist safe DOM renderer (cre
     kpiGrid.appendChild(tile);
   });
 
+  // Low-Evidence Banner (only shown when evidence is thin)
+  var lowEvBanner = document.getElementById("low-evidence-banner");
+  if (lowEvBanner && confidence && confidence.is_low_evidence) {
+    lowEvBanner.classList.remove("hidden");
+    var leftBox = el("div");
+    leftBox.appendChild(el("div", { class: "alert-banner-title" }, "Thin Evidence Mode (LOW_EVIDENCE)"));
+    var reasonsText = Array.isArray(confidence.reasons) && confidence.reasons.length
+      ? confidence.reasons.join(", ")
+      : "limited competitor or video evidence";
+    leftBox.appendChild(el("div", { class: "alert-banner-body" },
+      "Missing signals: " + reasonsText + ". Scope the Prototype Gate to a small 1-2 assumption spike, add your own notes, or run extract-video on a local clip."
+    ));
+    lowEvBanner.appendChild(leftBox);
+    var addNoteBtn = el("button", { type: "button", class: "btn" }, "Add Notes");
+    addNoteBtn.addEventListener("click", function () { openNotesDrawer(); });
+    lowEvBanner.appendChild(addNoteBtn);
+  }
+
+  // Spike-First Questions Panel (only shown when --questions were passed)
+  var spikePanel = document.getElementById("spike-questions-panel");
+  var spikeList = document.getElementById("spike-questions-list");
+  if (spikePanel && spikeList && spikeQuestions.length > 0) {
+    spikePanel.classList.remove("hidden");
+    spikeQuestions.forEach(function (q, idx) {
+      var li = el("li", { class: "spike-item" });
+      li.appendChild(el("span", { class: "spike-id" }, "Q" + (idx + 1)));
+      li.appendChild(el("span", null, q));
+      spikeList.appendChild(li);
+    });
+  }
+
   // Brief / Reports Links (PROTOTIP_VE_TAM_SURUM_PLANI.md)
   var briefPanel = document.getElementById("idea-panel");
   var briefLinks = document.getElementById("idea-links");
   if (brief && briefPanel && briefLinks) {
     briefPanel.classList.remove("hidden");
     [
+      "agent_handoff.json",
       "TASARIM_BLUEPRINT.md",
       "PROTOTIP_VE_TAM_SURUM_PLANI.md",
       "DOMAIN_ARASTIRMASI.md",
@@ -543,9 +1039,16 @@ _DASHBOARD_JS = """/* App Teardown Workbench - Minimalist safe DOM renderer (cre
       img.addEventListener("click", function () { openLightbox(rel, r.evidence_id + " · " + (r.subject_label || r.title || "")); });
       card.appendChild(img);
       card.appendChild(el("div", { class: "ref-title" }, r.subject_label || r.title));
-      var meta = el("div", { class: "ref-meta" });
-      meta.appendChild(el("span", null, r.evidence_id));
-      meta.appendChild(el("span", null, r.category));
+      var meta = el("div", { class: "ref-foot" });
+      var metaLeft = el("div", { class: "ref-meta" });
+      metaLeft.appendChild(el("span", null, r.evidence_id + " · " + r.category));
+      meta.appendChild(metaLeft);
+      meta.appendChild(makePinBtn({
+        id: "ref:" + (r.evidence_id || r.local_path),
+        evidence_id: r.evidence_id || "",
+        target_type: "domain_ref",
+        label: r.subject_label || r.title || "Subject Reference"
+      }));
       card.appendChild(meta);
       domainRefsGrid.appendChild(card);
     });
@@ -599,6 +1102,15 @@ _DASHBOARD_JS = """/* App Teardown Workbench - Minimalist safe DOM renderer (cre
       hd.appendChild(el("span", { class: "kit-lic" }, k.license || "Free"));
       card.appendChild(hd);
       if (k.usage_note) card.appendChild(el("div", { class: "web-snippet" }, k.usage_note));
+      var kfoot = el("div", { class: "kit-foot" });
+      kfoot.appendChild(el("span", { class: "ref-meta" }, k.evidence_id || k.category));
+      kfoot.appendChild(makePinBtn({
+        id: "kit:" + (k.evidence_id || k.name),
+        evidence_id: k.evidence_id || "",
+        target_type: "free_kit",
+        label: k.name + " (" + (k.license || "Free") + ")"
+      }));
+      card.appendChild(kfoot);
       kitsGrid.appendChild(card);
     });
   }
@@ -652,10 +1164,18 @@ _DASHBOARD_JS = """/* App Teardown Workbench - Minimalist safe DOM renderer (cre
       ));
       ident.appendChild(info);
       head.appendChild(ident);
-      head.appendChild(el("div", { class: "app-score" }, String(sig.evidence_score || 0)));
+      var hRight = el("div", { class: "app-head-right" });
+      hRight.appendChild(makePinBtn({
+        id: "comp:" + comp.folder_name,
+        evidence_id: "EV-STORE-01",
+        target_type: "competitor",
+        label: comp.title + " (" + (comp.store === "apple_app_store" ? "iOS" : "Play") + ")"
+      }));
+      hRight.appendChild(el("div", { class: "app-score" }, String(sig.evidence_score || 0)));
+      head.appendChild(hRight);
       card.appendChild(head);
 
-      (comp.youtube_videos || []).forEach(function (vid) {
+      (comp.youtube_videos || []).forEach(function (vid, vIdx) {
         var vrow = el("div", { class: "video-row" });
         if (vid.downloaded && vid.local_path) {
           var vRel = safeRelUrl("apps/" + comp.folder_name + "/" + vid.local_path);
@@ -674,16 +1194,23 @@ _DASHBOARD_JS = """/* App Teardown Workbench - Minimalist safe DOM renderer (cre
         var frames = vid.frames || [];
         if (frames.length > 0) {
           var strip = el("div", { class: "filmstrip" });
+          var vidNum = String(vIdx + 1).padStart(2, "0");
           frames.forEach(function (kf) {
             var fRel = safeRelUrl("apps/" + comp.folder_name + "/" + kf.local_path);
             if (!fRel) return;
+            var kfEvId = "EV-FRAME-" + vidNum + "-" + String(kf.index).padStart(2, "0");
             var tile = el("div", { class: "frame-tile" });
             var fimg = el("img", { src: fRel, alt: "Frame " + kf.index, loading: "lazy" });
-            fimg.addEventListener("click", function () { openLightbox(fRel, comp.title + " @" + kf.timestamp_label); });
+            fimg.addEventListener("click", function () { openLightbox(fRel, comp.title + " · " + kfEvId + " @" + kf.timestamp_label); });
             tile.appendChild(fimg);
             var fmeta = el("div", { class: "frame-meta" });
-            fmeta.appendChild(el("span", null, kf.timestamp_label));
-            fmeta.appendChild(el("span", null, kf.source === "scene_change" ? "SCN" : "TIM"));
+            fmeta.appendChild(el("span", null, kf.timestamp_label + " · " + (kf.source === "scene_change" ? "SCN" : "TIM")));
+            fmeta.appendChild(makePinBtn({
+              id: "kf:" + comp.folder_name + ":" + kfEvId,
+              evidence_id: kfEvId,
+              target_type: "keyframe",
+              label: comp.title + " @" + kf.timestamp_label
+            }));
             tile.appendChild(fmeta);
             strip.appendChild(tile);
           });
@@ -720,6 +1247,7 @@ _DASHBOARD_JS = """/* App Teardown Workbench - Minimalist safe DOM renderer (cre
   sortBy.addEventListener("change", render);
   searchBox.addEventListener("input", render);
   render();
+  syncNoteBadges();
 })();
 """
 
@@ -733,7 +1261,9 @@ def write_dashboard(run: TeardownRun, run_dir: Path) -> Path:
     css_path.write_text(_DASHBOARD_CSS, encoding="utf-8")
     js_path.write_text(_DASHBOARD_JS, encoding="utf-8")
 
-    safe_payload = _safe_json_for_script_tag(run.to_dict())
+    payload = run.to_dict()
+    payload["_initial_user_notes"] = load_user_notes(run_dir)
+    safe_payload = _safe_json_for_script_tag(payload)
     html_doc = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -759,12 +1289,14 @@ def write_dashboard(run: TeardownRun, run_dir: Path) -> Path:
           <li><a class="rail-link" href="#domain-refs-panel"><span>Subject Refs</span><span class="rail-cnt" id="nav-count-refs">0</span></a></li>
           <li><a class="rail-link" href="#kits-panel"><span>Free Kits</span><span class="rail-cnt" id="nav-count-kits">0</span></a></li>
           <li><a class="rail-link" href="#competitors-section"><span>Keyframes</span></a></li>
+          <li><button type="button" class="rail-link" id="rail-notes-btn"><span>Pinned Notes</span><span class="rail-cnt" id="nav-count-notes">0</span></button></li>
         </ul>
       </div>
 
       <div>
         <div class="rail-label">Reports</div>
         <ul class="rail-nav">
+          <li><a class="rail-link" href="agent_handoff.json"><span>Agent Handoff</span></a></li>
           <li><a class="rail-link" href="GENEL_TEARDOWN_RAPORU.md"><span>Teardown</span></a></li>
           <li><a class="rail-link" href="TASARIM_BLUEPRINT.md"><span>Blueprint</span></a></li>
           <li><a class="rail-link" href="PROTOTIP_VE_TAM_SURUM_PLANI.md"><span>Prototype Plan</span></a></li>
@@ -785,12 +1317,23 @@ def write_dashboard(run: TeardownRun, run_dir: Path) -> Path:
         </div>
         <div class="top-actions">
           <button type="button" class="btn" id="theme-toggle">Light</button>
+          <button type="button" class="btn" id="notes-toggle">Notes (0)</button>
           <a class="btn btn-primary" href="PROTOTIP_VE_TAM_SURUM_PLANI.md">Prototype Gate</a>
         </div>
       </header>
 
       <main class="canvas" id="overview">
         <section class="kpi-grid" id="kpi-grid"></section>
+
+        <section class="alert-banner hidden" id="low-evidence-banner"></section>
+
+        <section class="panel hidden" id="spike-questions-panel">
+          <div class="panel-hd">
+            <h2>Spike Questions</h2>
+            <span class="panel-meta">Spike-First Mode</span>
+          </div>
+          <ul class="spike-list" id="spike-questions-list"></ul>
+        </section>
 
         <section class="panel hidden" id="idea-panel">
           <div class="panel-hd">
@@ -872,6 +1415,32 @@ def write_dashboard(run: TeardownRun, run_dir: Path) -> Path:
       </main>
     </div>
   </div>
+
+  <div class="drawer-backdrop" id="drawer-backdrop"></div>
+  <aside class="notes-drawer" id="notes-drawer" role="dialog" aria-label="Agent Steering Notes" aria-hidden="true">
+    <div class="drawer-hd">
+      <h2>Agent Steering Notes</h2>
+      <button type="button" class="btn" id="drawer-close">Close</button>
+    </div>
+    <div class="drawer-body">
+      <div>
+        <label class="drawer-label" for="general-note-input">Overall Direction / Blueprint Note</label>
+        <textarea class="drawer-textarea" id="general-note-input" maxlength="2000" placeholder="Add constraints, HUD preferences, or ideas to steer your AI agent..."></textarea>
+      </div>
+      <div>
+        <span class="drawer-label">Pinned Findings (Evidence IDs)</span>
+        <div class="notes-list" id="notes-list"></div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <div class="drawer-actions">
+        <button type="button" class="btn btn-primary" id="copy-brief-btn">Copy Agent Brief</button>
+        <button type="button" class="btn" id="export-notes-btn">Export user_notes.json</button>
+        <button type="button" class="btn" id="clear-notes-btn">Clear</button>
+      </div>
+      <div class="drawer-status" id="drawer-status" aria-live="polite"></div>
+    </div>
+  </aside>
 
   <div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
     <img id="lightbox-img" alt="Preview">

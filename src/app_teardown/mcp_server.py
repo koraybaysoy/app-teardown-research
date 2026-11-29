@@ -93,8 +93,10 @@ def run_product_teardown(
     download_domain_images: bool = True,
     max_domain_images: int = DEFAULT_MAX_DOMAIN_IMAGES,
     official_only: bool = False,
+    workflow_mode: str = "standard",
+    spike_questions: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Run full Idea-to-Build teardown: mechanic-based top-5 competitor discovery, YouTube gameplay/walkthrough clips, hybrid keyframes, color palettes, real-world domain & famous brand visual reference research, free UI/model/SFX kits, reports, and dashboard.html. Set official_only=True for strict official/open-licensed API compliance mode."""
+    """Run full Idea-to-Build teardown (or Spike-First targeted teardown answering prototype questions): mechanic-based top-5 competitor discovery, YouTube gameplay/walkthrough clips, hybrid keyframes, color palettes, real-world domain & famous brand visual reference research, free UI/model/SFX kits, prompt-injection-isolated agent_handoff.json, reports, and dashboard.html. Set official_only=True for strict official/open-licensed API compliance mode."""
     selected = (
         ["google_play", "apple_app_store"]
         if stores in ("both", "all")
@@ -122,11 +124,16 @@ def run_product_teardown(
         download_domain_images=download_domain_images,
         max_domain_images=max_domain_images,
         official_only=official_only,
+        workflow_mode=workflow_mode,
+        spike_questions=spike_questions,
     )
     return {
         "run_id": run.run_id,
         "output_dir": run.output_dir,
         "official_only": run.official_only,
+        "workflow_mode": run.workflow_mode,
+        "spike_questions": run.spike_questions,
+        "evidence_confidence": run.cross_analysis.get("evidence_confidence", {}),
         "competitor_count": len(run.competitors),
         "domain_evidence_count": len(run.domain_evidence),
         "domain_reference_images_count": len(run.domain_references),
@@ -152,6 +159,7 @@ def run_product_teardown(
             }
             for c in run.competitors
         ],
+        "agent_handoff_json": str(Path(run.output_dir) / "agent_handoff.json"),
         "general_report": str(Path(run.output_dir) / "GENEL_TEARDOWN_RAPORU.md"),
         "domain_report": str(Path(run.output_dir) / "DOMAIN_ARASTIRMASI.md"),
         "free_kits_report": str(Path(run.output_dir) / "FREE_ASSET_VE_KIT_REHBERI.md"),
@@ -334,13 +342,30 @@ def list_teardown_campaigns() -> list[dict[str, Any]]:
 
 
 @mcp.tool()
-def rebuild_campaign_teardown(campaign_folder_name: str) -> dict[str, Any]:
-    """Rebuild all Markdown reports and dashboard.html for an existing teardown campaign folder."""
+def rebuild_campaign_teardown(
+    campaign_folder_name: str,
+    notes_json_path: str = "",
+) -> dict[str, Any]:
+    """Rebuild all Markdown reports, agent_handoff.json, and dashboard.html for an existing teardown campaign folder. Optionally import a validated dashboard user_notes.json file located inside the campaign folder or teardowns directory."""
     target = safe_join(DEFAULT_RESEARCH_DIR, campaign_folder_name)
-    run = rebuild_teardown_reports(target)
+    notes_path: Path | None = None
+    if notes_json_path.strip():
+        candidate = Path(notes_json_path).resolve()
+        # Restrict imported notes to live under DEFAULT_RESEARCH_DIR or the campaign dir for safety
+        allowed_roots = (DEFAULT_RESEARCH_DIR.resolve(), target.resolve())
+        if not any(
+            str(candidate).startswith(str(r) + ("\\" if "\\" in str(r) else "/"))
+            for r in allowed_roots
+        ):
+            raise ValueError("notes_json_path must reside inside the teardowns campaign directory.")
+        notes_path = candidate
+    run = rebuild_teardown_reports(target, notes_file=notes_path)
     return {
         "run_id": run.run_id,
         "output_dir": run.output_dir,
+        "workflow_mode": run.workflow_mode,
+        "evidence_confidence": run.cross_analysis.get("evidence_confidence", {}),
+        "agent_handoff_json": str(Path(run.output_dir) / "agent_handoff.json"),
         "competitor_count": len(run.competitors),
     }
 

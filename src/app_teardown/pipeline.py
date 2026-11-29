@@ -43,7 +43,7 @@ from .models import (
     WebEvidenceItem,
     YouTubeVideoRecord,
 )
-from .report_generator import write_campaign_reports, write_competitor_artifacts
+from .report_generator import save_sanitized_user_notes, write_campaign_reports, write_competitor_artifacts
 from .store_discovery import (
     discover_app_store,
     discover_google_play,
@@ -178,8 +178,14 @@ def run_teardown(
     download_domain_images: bool = True,
     max_domain_images: int = DEFAULT_MAX_DOMAIN_IMAGES,
     official_only: bool = False,
+    workflow_mode: str = "standard",
+    spike_questions: list[str] | None = None,
 ) -> TeardownRun:
     """Execute full Idea-to-Build teardown: idea decomposition, store discovery, optional YouTube frames, real-world subject & brand photo research, free kits, reports & dashboard."""
+    resolved_workflow_mode = "spike_first" if workflow_mode == "spike_first" else "standard"
+    cleaned_questions = [q.strip()[:300] for q in (spike_questions or []) if q and q.strip()]
+    if cleaned_questions and workflow_mode == "standard":
+        resolved_workflow_mode = "spike_first"
     selected_stores = stores or ["google_play", "apple_app_store"]
     if official_only:
         if "google_play" in selected_stores:
@@ -412,6 +418,13 @@ def run_teardown(
         country=country,
     )
 
+    cross = compute_cross_analysis(
+        competitors,
+        domain_evidence_count=len(domain_ev),
+        domain_reference_count=len(domain_refs),
+        official_only=official_only,
+    )
+
     run = TeardownRun(
         run_id=run_id,
         campaign_name=campaign_name or query or run_id,
@@ -426,6 +439,8 @@ def run_teardown(
         created_at=datetime.now(tz=timezone.utc).isoformat(),
         output_dir=str(run_dir),
         official_only=official_only,
+        workflow_mode=resolved_workflow_mode,
+        spike_questions=cleaned_questions,
         idea_brief=idea_brief,
         domain_evidence=domain_ev,
         domain_references=domain_refs,
@@ -487,9 +502,21 @@ def analyze_single_video(
     return vid
 
 
-def rebuild_teardown_reports(campaign_dir: Path) -> TeardownRun:
-    """Rebuild all per-app reports, domain/kit reports, campaign reports, and dashboard.html from saved files."""
+def rebuild_teardown_reports(
+    campaign_dir: Path,
+    notes_file: Path | None = None,
+) -> TeardownRun:
+    """Rebuild all per-app reports, domain/kit reports, campaign reports, agent_handoff.json, and dashboard.html from saved files."""
     campaign_dir = campaign_dir.resolve()
+    if notes_file is not None:
+        src_notes = notes_file.resolve()
+        if not src_notes.exists() or not src_notes.is_file():
+            raise ValueError(f"User notes JSON file not found: {src_notes}")
+        if src_notes.stat().st_size > 262_144:
+            raise ValueError("User notes JSON exceeds maximum allowed size (256 KB).")
+        raw_notes_payload = json.loads(src_notes.read_text(encoding="utf-8"))
+        save_sanitized_user_notes(raw_notes_payload, campaign_dir)
+
     cfg_path = safe_join(campaign_dir, "run_config.json")
     cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
 
@@ -582,6 +609,8 @@ def rebuild_teardown_reports(campaign_dir: Path) -> TeardownRun:
         created_at=cfg.get("created_at") or datetime.now(tz=timezone.utc).isoformat(),
         output_dir=str(campaign_dir),
         official_only=bool(cfg.get("official_only", False)),
+        workflow_mode=str(cfg.get("workflow_mode") or "standard"),
+        spike_questions=[str(q).strip()[:300] for q in (cfg.get("spike_questions") or []) if str(q).strip()],
         idea_brief=idea_brief,
         domain_evidence=domain_ev,
         domain_references=domain_refs,
@@ -590,7 +619,12 @@ def rebuild_teardown_reports(campaign_dir: Path) -> TeardownRun:
         domain_palette_card_path=domain_pal_card,
         free_asset_kits=free_kits,
         competitors=competitors,
-        cross_analysis=compute_cross_analysis(competitors),
+        cross_analysis=compute_cross_analysis(
+            competitors,
+            domain_evidence_count=len(domain_ev),
+            domain_reference_count=len(domain_refs),
+            official_only=bool(cfg.get("official_only", False)),
+        ),
     )
     write_campaign_reports(run, campaign_dir)
     write_dashboard(run, campaign_dir)

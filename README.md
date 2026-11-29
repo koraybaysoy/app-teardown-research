@@ -39,6 +39,13 @@ Most mobile game and mobile app teams start coding before they really know their
 
 This Python toolkit runs that whole product teardown on your own machine with zero API fees. Start with a rough idea, such as a hypercasual gate-runner cooking game or a daily habit tracker. First, it compares tech stack options (Godot, Unity, Phaser, Flutter, React Native, or Native) so you pick an engine before writing code. Then it pulls the top 5 popular competitors from Google Play and the Apple App Store, downloads bounded YouTube gameplay or UI walkthrough clips, runs FFmpeg frame extraction, renders HEX color palette cards, archives web evidence, finds free game assets and UI kits, and hands multimodal AI agents (Antigravity, Claude Code, Codex, Cursor, GitHub Copilot) everything they need to write a concrete design blueprint.
 
+## Built for Solo Developers (Scope & Non-Goals)
+
+This project is intentionally designed as a **local-first, first-step pre-production CLI and stdio MCP toolkit for solo developers and indie builders** running on-demand on their own machines.
+
+- **What it is:** A single-developer local research and steering workbench that turns a raw app or game idea into structured competitor evidence, visual moodboards, human-annotated notes, and a buildable blueprint before writing production code.
+- **Explicit Non-Goals:** It is **not** a hosted multi-tenant SaaS, a centralized scraping backend, or a concurrent multi-user data service. Public store and web endpoints will rate-limit centralized traffic. If a team wants shared concurrency, each developer should run their own local instance or switch to `--official-only` endpoints, a shared campaign cache, or licensed market-data APIs with proper quotas.
+
 ## What It Does
 
 - **Step 0: Idea Intake, Tech Advisor, and Mechanic vs. Real-World Subject Split (`plan-idea`):**
@@ -65,12 +72,13 @@ This Python toolkit runs that whole product teardown on your own machine with ze
 - **Zero-API-Key Web Evidence and Evidence Ledger (`evidence.json`):**
   - Collects revenue estimates, monetization write-ups, and UX/game teardowns into `web_research.md` and `evidence/web_sources.json`.
   - Tags every artifact with a stable Evidence ID (`EV-STORE-01`, `EV-VID-01`, `EV-FRAME-01-04`, `EV-PALETTE-01`, `EV-WEB-02`, `EV-DOM-01`, `EV-REF-01`, `EV-KIT-01`) so reports cite real local files or URLs instead of guesswork.
-- **Reports, Design Blueprint, Prototype Gate, and Local Dashboard (`dashboard.html`):**
-  - Writes per-app `teardown_report.md`, `web_research.md`, `store_metadata.md`, `evidence.json`, plus campaign-wide `GENEL_TEARDOWN_RAPORU.md`, `DOMAIN_ARASTIRMASI.md`, `FREE_ASSET_VE_KIT_REHBERI.md`, `TASARIM_BLUEPRINT.md`, `PROTOTIP_VE_TAM_SURUM_PLANI.md`, `apps_index.csv`, and a self-contained local `dashboard.html` (strict CSP, zero CDNs, zero `innerHTML`).
-- **Prototype -> Feedback -> Full-Version Build Workflow:**
-  - After all research and reports finish, the agent asks whether to build a quick working prototype demonstrating the core screens and loop.
-  - Once the prototype runs, it presents a clear Prototype vs. Full Release roadmap (what works now, what will be added next, and what the finished product will look like) and asks for your feedback, tweaks, or extra ideas.
-  - Only when you confirm everything is ready does the agent build the complete full-version app or game from start to finish.
+- **Reports, Isolated Agent Handoff (`agent_handoff.json`), and Interactive Local Workbench (`dashboard.html`):**
+  - Writes per-app `teardown_report.md`, `web_research.md`, `store_metadata.md`, `evidence.json`, plus campaign-wide `GENEL_TEARDOWN_RAPORU.md`, `DOMAIN_ARASTIRMASI.md`, `FREE_ASSET_VE_KIT_REHBERI.md`, `TASARIM_BLUEPRINT.md`, `PROTOTIP_VE_TAM_SURUM_PLANI.md`, `apps_index.csv`, and a compact, **prompt-injection-isolated `agent_handoff.json`** (strips raw scraped descriptions, reviews, and web snippets while keeping structured Evidence IDs, visual paths, HEX tokens, kit licenses, and user notes).
+  - Generates a self-contained dark `dashboard.html` (strict CSP, zero CDNs, zero `innerHTML`) with an interactive **Pin & Notes** drawer (`localStorage` per campaign): pin any competitor, keyframe, subject photo, or free kit, tag it (`Adopt` / `Avoid` / `Question` / `Idea`), copy a clean Markdown **Agent Brief**, or export `user_notes.json` and merge it back via `rebuild --notes-file`.
+- **Prototype Gate, Spike-First Mode & Low-Evidence Fallback:**
+  - **Standard Flow:** After research finishes, the agent asks whether to build a quick working prototype, reviews an explicit **Throwaway vs. Keep / Refactor** code checklist plus the full-release delta, collects your feedback, and only builds the full version once you confirm.
+  - **Optional Spike-First Mode (`--workflow-mode spike_first --questions ...`):** Prefer building a quick throwaway slice first? Pass the exact questions raised by your prototype so the teardown answers them directly in `TASARIM_BLUEPRINT.md` and `agent_handoff.json`.
+  - **Low-Evidence Fallback (`LOW_EVIDENCE`):** When a niche is brand new, videos are missing, or `--official-only` yields thin data, the toolkit flags `LOW_EVIDENCE`, lists verified signals vs. unverified assumptions, and narrows the Prototype Gate to a focused 1-2 assumption test slice.
 
 ## Install as Plugin or Agent Skills
 
@@ -186,21 +194,30 @@ bash ./setup.sh
 # 6. Collect web evidence for a single app
 ./.venv/bin/python -m app_teardown.cli web-research "Subway Surfers" --mode game --country us --lang en
 
-# 7. Rebuild reports and dashboard.html without re-downloading media
+# 7. Rebuild reports, agent_handoff.json, and dashboard.html without re-downloading media (optionally import dashboard notes)
 ./.venv/bin/python -m app_teardown.cli rebuild "teardowns/<campaign_folder>"
+./.venv/bin/python -m app_teardown.cli rebuild "teardowns/<campaign_folder>" --notes-file "user_notes.json"
 
-# 8. Compliance mode (official & open-licensed APIs only: Apple iTunes API, Wikipedia, Wikimedia Commons, Openverse, curated CC0/MIT kits)
+# 8. Spike-First Mode: already built a quick throwaway slice? Run targeted teardown answering specific prototype questions
+./.venv/bin/python -m app_teardown.cli teardown \
+  --idea "hypercasual burger gate runner" \
+  --tech godot \
+  --workflow-mode spike_first \
+  --questions "How do top runners size gate text for readability?" "When does the first interstitial ad trigger?" \
+  --name "burger-spike-answers"
+
+# 9. Compliance mode (official & open-licensed APIs only: Apple iTunes API, Wikipedia, Wikimedia Commons, Openverse, curated CC0/MIT kits)
 ./.venv/bin/python -m app_teardown.cli teardown \
   --idea "hypercasual cooking gate runner game building burgers" \
   --tech godot \
   --official-only \
   --name "burger-official-apis"
 
-# 9. Purge downloaded third-party media after completing reports (keeps all authored Markdown reports and JSON indices)
+# 10. Purge downloaded third-party media after completing reports (keeps all authored Markdown reports and JSON indices)
 ./.venv/bin/python -m app_teardown.cli purge-media "teardowns/<campaign_folder>" --dry-run
 ./.venv/bin/python -m app_teardown.cli purge-media "teardowns/<campaign_folder>"
 
-# 10. List saved teardown campaigns
+# 11. List saved teardown campaigns
 ./.venv/bin/python -m app_teardown.cli list
 ```
 
@@ -236,12 +253,14 @@ All downloaded media stays local under `teardowns/` (git-ignored):
 ```text
 teardowns/
 └── 2026-11-27_1230_hypercasual-burger-gate-godot/
-    ├── dashboard.html                 # Interactive filmstrip, palette wall, domain panel, free kits catalog
+    ├── dashboard.html                 # Interactive dark workbench with Pin & Notes drawer + Agent Brief export
+    ├── agent_handoff.json             # Compact, prompt-injection-isolated agent spec (no raw scraped text)
+    ├── user_notes.json                # Optional human steering notes exported from dashboard.html
     ├── GENEL_TEARDOWN_RAPORU.md       # Cross-competitor comparison matrix and market synthesis
     ├── DOMAIN_ARASTIRMASI.md          # Real-world subject-matter rules (e.g. burger layer order, cooking stages)
     ├── FREE_ASSET_VE_KIT_REHBERI.md   # Verified free CC0/MIT UI/UX, 3D/2D model, SFX/audio, font, and SDK kits
-    ├── TASARIM_BLUEPRINT.md           # Build-ready engine-specific architecture, UI/UX, color, monetization, and sprint plan
-    ├── PROTOTIP_VE_TAM_SURUM_PLANI.md # Quick prototype scope, prototype-to-full delta table, and user feedback gate
+    ├── TASARIM_BLUEPRINT.md           # Build-ready architecture, Verified vs. Assumptions table, and sprint plan
+    ├── PROTOTIP_VE_TAM_SURUM_PLANI.md # Prototype scope, Throwaway vs. Keep/Refactor table, and feedback gate
     ├── apps_index.csv                 # Spreadsheet-ready competitor summary
     ├── apps_index.json                # Complete structured run payload
     ├── evidence/

@@ -186,10 +186,89 @@ def analyze_competitor(record: CompetitorRecord, explicit_mode: str = "auto", qu
     return signals
 
 
-def compute_cross_analysis(competitors: list[CompetitorRecord]) -> dict[str, Any]:
+def compute_evidence_confidence(
+    competitors: list[CompetitorRecord],
+    avg_evidence_score: float,
+    total_gameplay_frames: int,
+    domain_evidence_count: int = 0,
+    domain_reference_count: int = 0,
+    official_only: bool = False,
+) -> dict[str, Any]:
+    """Classify campaign evidence strength so Prototype Gate shifts to assumption-testing when evidence is thin."""
+    reasons: list[str] = []
+    recovery_actions: list[str] = []
+    comp_count = len(competitors)
+
+    if comp_count == 0:
+        reasons.append("no_competitors_fetched")
+        recovery_actions.append("Run discover/teardown with broader mechanic keywords or pass explicit --targets store URLs.")
+    elif comp_count == 1:
+        reasons.append("single_competitor_sample")
+        recovery_actions.append("Add 2-4 additional mechanic rivals via --targets or a wider --query before locking monetization/HUD choices.")
+
+    if comp_count > 0 and avg_evidence_score < 50.0:
+        reasons.append("low_avg_evidence_score")
+
+    if total_gameplay_frames == 0:
+        reasons.append("official_only_no_videos" if official_only else "no_gameplay_keyframes")
+        recovery_actions.append(
+            "Record a short local screen capture of a rival or your own spike and run `extract-video <clip.mp4>` to generate keyframes and HEX palettes."
+        )
+
+    if domain_evidence_count == 0 and domain_reference_count == 0:
+        reasons.append("no_domain_references")
+        recovery_actions.append("Run `research-domain` or live web search to verify real-world subject rules and visual proportions.")
+
+    if comp_count == 0 or (avg_evidence_score < 50.0 and total_gameplay_frames == 0) or avg_evidence_score < 40.0:
+        level = "low"
+    elif comp_count >= 2 and avg_evidence_score >= 65.0 and total_gameplay_frames >= 8:
+        level = "high"
+    else:
+        level = "medium"
+
+    is_low = level == "low"
+    if is_low:
+        recovery_actions.append(
+            "Pin explicit assumptions and notes in dashboard.html (Export user_notes.json) and scope the Prototype Gate to a narrow 1-2 assumption test slice."
+        )
+
+    return {
+        "level": level,
+        "is_low_evidence": is_low,
+        "avg_evidence_score": round(avg_evidence_score, 1),
+        "competitor_count": comp_count,
+        "total_gameplay_frames": total_gameplay_frames,
+        "domain_evidence_count": domain_evidence_count,
+        "domain_reference_count": domain_reference_count,
+        "reasons": reasons,
+        "recommended_prototype_mode": "assumption_spike" if is_low else "vertical_slice",
+        "recovery_actions": recovery_actions,
+    }
+
+
+def compute_cross_analysis(
+    competitors: list[CompetitorRecord],
+    domain_evidence_count: int = 0,
+    domain_reference_count: int = 0,
+    official_only: bool = False,
+) -> dict[str, Any]:
     """Aggregate patterns across all analyzed competitors for executive synthesis."""
     if not competitors:
-        return {"total_competitors": 0}
+        confidence = compute_evidence_confidence(
+            competitors=[],
+            avg_evidence_score=0.0,
+            total_gameplay_frames=0,
+            domain_evidence_count=domain_evidence_count,
+            domain_reference_count=domain_reference_count,
+            official_only=official_only,
+        )
+        return {
+            "total_competitors": 0,
+            "avg_evidence_score": 0.0,
+            "total_gameplay_frames": 0,
+            "total_web_evidence_sources": 0,
+            "evidence_confidence": confidence,
+        }
 
     monetization_counter: Counter[str] = Counter()
     ad_format_counter: Counter[str] = Counter()
@@ -234,6 +313,14 @@ def compute_cross_analysis(competitors: list[CompetitorRecord]) -> dict[str, Any
     avg_evidence = round(sum(c.signals.evidence_score for c in competitors) / len(competitors), 1)
     dominant_mode = mode_counter.most_common(1)[0][0] if mode_counter else "game"
     dominant_monetization = monetization_counter.most_common(1)[0][0] if monetization_counter else "Unknown"
+    confidence = compute_evidence_confidence(
+        competitors=competitors,
+        avg_evidence_score=avg_evidence,
+        total_gameplay_frames=total_frames,
+        domain_evidence_count=domain_evidence_count,
+        domain_reference_count=domain_reference_count,
+        official_only=official_only,
+    )
 
     return {
         "total_competitors": len(competitors),
@@ -252,4 +339,5 @@ def compute_cross_analysis(competitors: list[CompetitorRecord]) -> dict[str, Any
         "total_web_evidence_sources": total_web_sources,
         "iap_entry_price_range": [min(all_min_prices), max(all_min_prices)] if all_min_prices else [],
         "iap_top_price_range": [min(all_max_prices), max(all_max_prices)] if all_max_prices else [],
+        "evidence_confidence": confidence,
     }

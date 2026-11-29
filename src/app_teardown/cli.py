@@ -68,6 +68,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_td.add_argument("--no-domain-images", action="store_true", help="Skip downloading real-world & famous brand reference photos")
     p_td.add_argument("--max-domain-images", type=int, default=DEFAULT_MAX_DOMAIN_IMAGES, help="Max real-world & famous brand reference photos to download (default: 12)")
     p_td.add_argument("--official-only", action="store_true", help="Compliance mode: use only official/open-licensed APIs (Apple iTunes API, Wikipedia, Wikimedia Commons, Openverse, curated CC0/MIT kits); skip YouTube, Google Play, Apple HTML, Bing, and DuckDuckGo scraping")
+    p_td.add_argument("--workflow-mode", choices=["standard", "spike_first"], default="standard", help="Workflow mode: 'standard' (research first) or 'spike_first' (targeted teardown answering questions raised by a throwaway prototype)")
+    p_td.add_argument("--questions", nargs="*", default=[], help="Specific questions raised by a throwaway prototype (auto-enables spike_first mode and appears in blueprints & agent_handoff.json)")
     p_td.add_argument("--query", default="", help="Competitor mechanic/category query for store search")
     p_td.add_argument("--targets", nargs="*", default=[], help="Specific store URLs or app IDs")
     p_td.add_argument("--stores", default="both", help="google_play, apple_app_store, or both")
@@ -123,8 +125,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_web.add_argument("--out", default="")
 
     # 8. rebuild
-    p_reb = sub.add_parser("rebuild", help="Rebuild Markdown reports and dashboard.html for an existing teardown campaign.")
+    p_reb = sub.add_parser("rebuild", help="Rebuild Markdown reports, agent_handoff.json, and dashboard.html for an existing teardown campaign.")
     p_reb.add_argument("campaign_dir")
+    p_reb.add_argument("--notes-file", default="", help="Optional exported dashboard user_notes.json path to validate, save into the campaign, and inject into blueprints and agent_handoff.json")
 
     # 9. purge-media
     p_prg = sub.add_parser("purge-media", help="Delete downloaded third-party media (videos, frames, store screenshots, icons, brand photos) while preserving all authored Markdown reports and JSON indices.")
@@ -214,17 +217,23 @@ def main(argv: list[str] | None = None) -> int:
             download_domain_images=not args.no_domain_images,
             max_domain_images=args.max_domain_images,
             official_only=args.official_only,
+            workflow_mode=args.workflow_mode,
+            spike_questions=args.questions,
         )
         print(json.dumps({
             "run_id": run.run_id,
             "output_dir": run.output_dir,
             "official_only": run.official_only,
+            "workflow_mode": run.workflow_mode,
+            "spike_questions": run.spike_questions,
+            "evidence_confidence": run.cross_analysis.get("evidence_confidence", {}),
             "competitor_count": len(run.competitors),
             "domain_evidence_count": len(run.domain_evidence),
             "domain_reference_images_count": len(run.domain_references),
             "domain_reference_sheet": str(Path(run.output_dir) / run.domain_reference_sheet_path) if run.domain_reference_sheet_path else "",
             "domain_palette_card": str(Path(run.output_dir) / run.domain_palette_card_path) if run.domain_palette_card_path else "",
             "free_asset_kits_count": len(run.free_asset_kits),
+            "agent_handoff_json": str(Path(run.output_dir) / "agent_handoff.json"),
             "general_report": str(Path(run.output_dir) / "GENEL_TEARDOWN_RAPORU.md"),
             "domain_report": str(Path(run.output_dir) / "DOMAIN_ARASTIRMASI.md"),
             "free_kits_report": str(Path(run.output_dir) / "FREE_ASSET_VE_KIT_REHBERI.md"),
@@ -375,10 +384,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "rebuild":
-        run = rebuild_teardown_reports(Path(args.campaign_dir))
+        notes_p = Path(args.notes_file) if args.notes_file else None
+        run = rebuild_teardown_reports(Path(args.campaign_dir), notes_file=notes_p)
         print(json.dumps({
             "run_id": run.run_id,
             "output_dir": run.output_dir,
+            "workflow_mode": run.workflow_mode,
+            "evidence_confidence": run.cross_analysis.get("evidence_confidence", {}),
+            "agent_handoff_json": str(Path(run.output_dir) / "agent_handoff.json"),
             "competitor_count": len(run.competitors),
         }, ensure_ascii=False, indent=2))
         return 0

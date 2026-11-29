@@ -32,6 +32,13 @@ Yeni bir hypercasual oyun ya da tüketici uygulaması tasarlarken rakip araştı
 
 Bu Python eklentisi tüm ürün teardown sürecini API ücreti olmadan kendi bilgisayarında çalıştırır. Aklındaki fikri yazarsın. Araç önce uygun teknolojileri (Godot, Unity, Phaser, Flutter, React Native veya Native) karşılaştırıp kararı sana sorar. Seçimini yaptığında Google Play ve App Store'daki en popüler 5 rakibi tarar, YouTube oynanış ya da uygulama turu videolarından FFmpeg ile kare çıkarma yapar, HEX renk paleti kartları üretir, web kanıtlarını arşivler, ücretsiz asset kitlerini bulur ve AI ajanlarının (Antigravity, Claude Code, Codex, Cursor, GitHub Copilot) doğrudan kullanabileceği kanıtlı bir tasarım blueprint'i hazırlar.
 
+## Solo Geliştiriciler İçin Tasarlandı (Kapsam ve Non-Goals)
+
+Bu proje bilinçli olarak **solo geliştiricilerin ve bağımsız ürün üreticilerinin kendi makinesinde yerel olarak çalıştıracağı bir ilk adım (pre-production) CLI ve stdio MCP aracı** olarak tasarlandı.
+
+- **Ne için var:** Tek bir geliştiricinin yeni bir uygulama ya da oyun fikrini koda geçmeden önce somut rakip kanıtına, görsel referanslara, kendi dashboard notlarına ve uygulanabilir bir tasarım planına dönüştürmesi için.
+- **Bilinçli Kapsam Dışı (Non-Goals):** Çok kullanıcılı (multi-tenant) bir SaaS, merkezi bir scraping sunucusu veya eşzamanlı toplu veri servisi değildir. Ekip kullanımı gerektiğinde her geliştirici kendi yerel örneğini çalıştırmalı veya `--official-only` uç noktalarına, paylaşımlı kampanya önbelleğine ya da kotalı lisanslı pazar verisi API'lerine geçmelidir.
+
 ## Ne Yapar?
 
 - **Adım 0: Fikir Analizi, Teknoloji Seçimi ve Mekanik / Gerçek Hayat Konusu Ayrımı (`plan-idea`):**
@@ -58,12 +65,13 @@ Bu Python eklentisi tüm ürün teardown sürecini API ücreti olmadan kendi bil
 - **Web Kanıt Arşivi ve Kanıt İndeksi (`evidence.json`):**
   - Gelir stratejisi, indirme tahminleri ve ürün teardown yazılarını `web_research.md` ile `evidence/web_sources.json` dosyalarında saklar.
   - Her bulguya benzersiz bir kanıt kodu verir (`EV-STORE-01`, `EV-VID-01`, `EV-FRAME-01-04`, `EV-PALETTE-01`, `EV-WEB-02`, `EV-DOM-01`, `EV-REF-01`, `EV-KIT-01`). Raporlardaki her yargı yerel bir kareye ya da URL'ye dayanır.
-- **Raporlar, Tasarım Blueprint'i, Prototip Planı ve Yerel Stüdyo (`dashboard.html`):**
-  - Rakip başı `teardown_report.md`, `web_research.md`, `store_metadata.md` ve `evidence.json` dosyalarını üretir. Kampanya kökünde `GENEL_TEARDOWN_RAPORU.md`, `DOMAIN_ARASTIRMASI.md`, `FREE_ASSET_VE_KIT_REHBERI.md`, `TASARIM_BLUEPRINT.md`, `PROTOTIP_VE_TAM_SURUM_PLANI.md`, `apps_index.csv` ve CSP korumalı etkileşimli `dashboard.html` yer alır.
-- **Prototip -> Geri Bildirim -> Tam Sürüm İnşa Akışı:**
-  - Tüm araştırma ve raporlama bittikten sonra ajan, uygulamanın ya da oyunun kısaca nasıl çalışacağını gösteren hızlı bir **prototip** oluşturmayı sorar.
-  - Prototip çalıştığında mevcut özellikleri ve **tam sürümde eklenecek tüm katmanları** net bir fark tablosuyla sunar; eklemek istediğin fikirleri ve değişiklik geri bildirimlerini toplar.
-  - **"Her şey tamam, yap"** onayı verdiğinde tüm uygulamayı ya da oyunu baştan sona tam sürüm olarak inşa eder.
+- **Raporlar, İzole `agent_handoff.json` ve Etkileşimli Yerel Çalışma Paneli (`dashboard.html`):**
+  - Rakip başı `teardown_report.md`, `web_research.md`, `store_metadata.md` ve `evidence.json`, kampanya kökünde ise `GENEL_TEARDOWN_RAPORU.md`, `DOMAIN_ARASTIRMASI.md`, `FREE_ASSET_VE_KIT_REHBERI.md`, `TASARIM_BLUEPRINT.md`, `PROTOTIP_VE_TAM_SURUM_PLANI.md`, `apps_index.csv` ve ham dış metinlerden arındırılmış **prompt-injection izoleli `agent_handoff.json`** dosyasını üretir.
+  - CSP korumalı koyu tema `dashboard.html` içinde **Pin & Notes** çekmecesi bulunur: beğendiğin rakip, kare, gerçek hayat fotoğrafı veya ücretsiz kite not ekleyebilir, **Copy Agent Brief** ile tek tıkla kopyalayabilir ya da `user_notes.json` indirip `rebuild --notes-file` ile raporlara ve `agent_handoff.json` içine aktarabilirsin.
+- **Prototip Kapısı, Spike-First Modu ve Düşük Kanıt Yedek Modu:**
+  - **Standart Akış:** Araştırma bittiğinde hızlı çalışan prototipi kurar, **Throwaway vs. Keep / Refactor** kod kararı tablosunu ve tam sürüm farklarını sunar, geri bildirimini aldıktan sonra tam sürümü inşa eder.
+  - **Opsiyonel Spike-First Modu (`--workflow-mode spike_first --questions ...`):** Önce hızlı bir deneme prototipi (throwaway slice) yapıp prototipten doğan somut soruları hedefli teardown ile yanıtlamak istersen `--questions` parametresiyle doğrudan çalıştırabilirsin.
+  - **Düşük Kanıt Modu (`LOW_EVIDENCE`):** Niş çok yeniyse, video yoksa veya `--official-only` ile kanıt zayıf kaldıysa sistem bunu otomatik işaretler, doğrulanmış kanıt vs. varsayım tablosu açar ve Prototype Gate'i dar bir 1-2 varsayım testine odaklar.
 
 ## Hızlı Kurulum
 

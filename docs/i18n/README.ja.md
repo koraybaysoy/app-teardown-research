@@ -26,6 +26,10 @@
 
 ---
 
+## 個人開発者向けローカル設計（対象範囲と Non-Goals）
+
+本ツールキットは、**個人開発者やインディー制作者が自分のマシンで設計前の最初の一歩としてローカル実行するための CLI + stdio MCP ツール**として設計されています。マルチテナント SaaS や同時実行スクレイピング基盤は対象外（Non-Goal）です。チームで共有運用する場合は各開発者のローカル実行、または `--official-only` / 共有キャッシュ / 商用マーケットデータ API への移行を前提としています。
+
 ## 主な機能
 
 - **アイデア分解・技術選定 (`plan-idea`)：** Godot 4 / Unity 6 / Phaser または Flutter / React Native / Native の3案を比較提示し、競合メカニクス調査と現実世界の題材調査を分離します。
@@ -33,7 +37,8 @@
 - **無料 UI/UX・3D/2Dモデル・SFX・SDKキット検索 (`find-kits`)：** 選んだ技術とテーマに合う `CC0` / `MIT` / `SIL OFL` 素材（Kenney、KayKit、Quaternius、Poly Pizza、Freesound CC0、Godot AdMob、RevenueCat）を `FREE_ASSET_VE_KIT_REHBERI.md` にまとめます。
 - **両ストア人気トップ5発見（APIキー不要）：** Google Play と Apple App Store から競合、IAP価格帯、広告フラグ、匿名化レビューを取得します。
 - **YouTube実機取得・フレーム抽出・配色解析 (`yt-dlp` + `FFmpeg` + `Pillow`)：** 冒頭4分から24フレームを抽出し、3x4ストーリーボードと `color_palette_card.png` を生成します。
-- **プロトタイプ確認・フィードバック・本実装フロー (`PROTOTIP_VE_TAM_SURUM_PLANI.md`)：** 調査完了後にまず軽量プロトタイプ作成を提案し、製品版で追加する要素を提示してフィードバックを得た上で全体を実装します。
+- **プロンプトインジェクション分離 `agent_handoff.json` と対話メモ (`dashboard.html`)：** 生のスクレイピング本文を除外したコンパクトな `agent_handoff.json` を出力。ダッシュボード上で競合・フレーム・写真・キットにピン留めメモを付け、Markdown コピーや `user_notes.json` 書き出し（`rebuild --notes-file` で統合）が可能です。
+- **プロトタイプゲート・Spike-First・`LOW_EVIDENCE` モード：** 先に試作してから `--workflow-mode spike_first --questions` で狙い撃ち調査ができ、根拠が薄い場合は `LOW_EVIDENCE` 仮説検証モードに切り替わります。本実装前には **Throwaway vs. Keep / Refactor** チェックリストを確認します。
 - **公式API準拠モードとメディア削除 (`--official-only`, `purge-media`)：** Apple iTunes / Wikipedia / Wikimedia Commons / Openverse の公式・オープンAPIのみに制限でき、`robots.txt` を尊重し、レポートを残して第三者メディアを一括削除できます。
 
 ## クイックセットアップ

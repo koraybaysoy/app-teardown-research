@@ -13,6 +13,12 @@ Bu rehber, tüm rakip araştırması, gerçek hayat konu/marka incelemesi ve rap
 
 ---
 
+## Opsiyonel Modlar: Spike-First & Düşük Kanıt (`LOW_EVIDENCE`) Fallback
+- **Spike-First Modu (`--workflow-mode spike_first --questions ...`):** Kullanıcı önce küçük bir mekanik prototip (throwaway spike) yapmak veya elindeki mevcut prototipin çıkardığı somut soruları yanıtlamak istiyorsa, tam teardown'ı dayatma. Önce dar slice'ı çalıştır, ardından ortaya çıkan soruları `--questions` ile hedefli teardown'a verip sonuçları `agent_handoff.json` ve `TASARIM_BLUEPRINT.md` üzerinden prototip kararlarına bağla.
+- **Düşük Kanıt Modu (`LOW_EVIDENCE`):** `agent_handoff.json` içindeki `evidence_confidence.is_low_evidence == true` ise (yeni/niş fikir, eksik video veya `--official-only`), Adım 8'deki prototipi tam bir vertical slice gibi büyütme. Yalnızca en riskli 1-2 varsayımı test eden küçük bir **Assumption Spike** kur ve `TASARIM_BLUEPRINT.md` içindeki **Doğrulanmış Kanıt vs. Varsayımlar** tablosunu güncelle.
+
+---
+
 ## Adım 7: Araştırma Bitişi -> Prototip Oluşturmayı Sor
 
 Raporlar tamamlandığında kullanıcıya şu yapıda kısa ve net bir soru yönelt:
@@ -55,7 +61,7 @@ Prototip hazır olduğunda kullanıcıya şu 4 bölümü tek, taranabilir mesajd
 
 1. **Prototipte Şu An Neler Çalışıyor & Nasıl Açarsın?**
    - Çalıştırma komutu ve prototipte denenebilecek 3-5 somut özellik.
-2. **Tamamlanınca Nasıl Olacak? (Tam Sürümde Eklenecekler):**
+2. **Tamamlanınca Nasıl Olacak? (Tam Sürümde Eklenecekler & Throwaway vs. Keep/Refactor Kararı):**
    - `PROTOTIP_VE_TAM_SURUM_PLANI.md` tablosuna dayanarak tam sürümde eklenecek ana başlıkları özetle:
      - Tam seviye/içerik derinliği ve tüm gerçek hayat domain kuralları (`DOMAIN_ARASTIRMASI.md` + `EV-REF-XX`)
      - Parlatılmış görsel sanat, ücretsiz UI/3D/2D/font kitleri (`EV-KIT-XX`), animasyonlar ve shader/juice
@@ -63,6 +69,7 @@ Prototip hazır olduğunda kullanıcıya şu 4 bölümü tek, taranabilir mesajd
      - Monetizasyon (Rewarded/Interstitial/IAP veya Paywall/Abonelik akışı)
      - Retention & Kalıcılık (Save/Load, günlük ödül/görev/streak, meta-progression)
      - QA, performans/Safe-Area kontrolleri ve mağaza yayın hazırlığı
+   - **Throwaway vs. Keep / Refactor Kontrolü:** Hızlı prototipin fark edilmeden dağınık bir üretim koduna dönüşmemesi için, prototipteki hangi katmanların çöpe atılıp sıfırdan temiz kurulacağını (`Throwaway`: geçici state, mock paywall, placeholder sahne), hangilerinin yeniden yapılandırılacağını (`Refactor`) açıkça işaretle.
 3. **Geri Bildirim Soruları:**
    - *"Prototipte beğendiğin veya değişmesini istediğin mekanik, ekran, renk veya kontrol hissi var mı?"*
    - *"Tam sürüm listesine eklemek istediğin yeni fikirlerin veya çıkarmak istediğin özellikler var mı?"*

@@ -26,6 +26,10 @@
 
 ---
 
+## Für Solo-Entwickler gebaut (Scope & Non-Goals)
+
+Dieses Toolkit ist bewusst als **lokales First-Step-CLI und stdio-MCP-Werkzeug für Solo-Entwickler und Indie-Builder** konzipiert, das bei Bedarf auf der eigenen Maschine läuft. Es ist **kein** gehosteter Multi-Tenant-SaaS-Dienst und kein zentraler Scraping-Server für gleichzeitige Nutzer. Für Teams empfehlen sich getrennte lokale Instanzen, `--official-only`-Endpunkte, ein gemeinsamer Cache oder lizenzierte Marktdaten-APIs.
+
 ## Funktionsumfang
 
 - **Ideen-Intake, Tech-Berater und Trennung von Mechanik und Thema (`plan-idea`):** Vergleicht 3 Stacks (Godot 4, Unity 6, Phaser oder Flutter, React Native, Native) vor dem Start. Trennt die Mechanik-Konkurrenzanalyse von der realen Themen- und Markenrecherche.
@@ -33,7 +37,8 @@
 - **Kostenlose UI/UX-, 3D/2D-, Audio- und SDK-Kits (`find-kits`):** Sammelt geprüfte `CC0`-, `MIT`- und `SIL OFL`-Pakete (Kenney, KayKit, Quaternius, Poly Pizza, Freesound CC0, Godot AdMob, RevenueCat) in `FREE_ASSET_VE_KIT_REHBERI.md`.
 - **Top-5-Suche in beiden Stores (ohne API-Keys):** Durchsucht Google Play und Apple App Store nach Popularität, IAP-Staffeln, Werbung und anonymisierten Nutzerbewertungen.
 - **YouTube-Clip, hybride Frame-Extraktion und HEX-Paletten (`yt-dlp` + `FFmpeg` + `Pillow`):** Lädt die ersten 4 Minuten herunter, extrahiert 24 Keyframes und erstellt 3x4-Storyboards sowie `color_palette_card.png`.
-- **Prototyp-Gate, Feedback und Vollversion (`PROTOTIP_VE_TAM_SURUM_PLANI.md`):** Fragt nach allen Berichten zuerst nach einem schnellen Prototyp, zeigt den Unterschied zur Vollversion, sammelt dein Feedback und baut erst nach deiner Freigabe die komplette App oder das Spiel.
+- **Prompt-Injection-isoliertes `agent_handoff.json` & interaktive Notizen (`dashboard.html`):** Erzeugt eine kompakte strukturierte `agent_handoff.json` ohne rohe Store-Texte; im Dashboard lassen sich Konkurrenz, Keyframes, Fotos und Kits anpinnen, als Markdown-Brief kopieren oder als `user_notes.json` (`rebuild --notes-file`) exportieren.
+- **Prototyp-Gate, Spike-First & `LOW_EVIDENCE`-Fallback:** Unterstützt `--workflow-mode spike_first --questions` für gezielte Recherche nach einem schnellen Spike, schaltet bei dünner Datenlage auf Annahmen-Tests um und bietet eine **Throwaway vs. Keep / Refactor**-Checkliste vor der Vollversion.
 - **Compliance-Modus und Medienbereinigung (`--official-only`, `purge-media`):** Beschränkt Anfragen optional auf offizielle/offen lizenzierte APIs (Apple iTunes, Wikipedia, Wikimedia Commons, Openverse), beachtet `robots.txt` und entfernt heruntergeladene Drittanbieter-Medien bei Erhalt aller Markdown-Berichte.
 
 ## Schnellstart

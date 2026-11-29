@@ -8,9 +8,261 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from .analyzer import compute_evidence_confidence
 from .idea_planner import get_tech_profile
 from .models import CompetitorRecord, TeardownRun
 from .utils import format_bytes, safe_join, sanitize_untrusted_text
+
+_ALLOWED_NOTE_DECISIONS = {"adopt", "avoid", "question", "idea", "note"}
+_ALLOWED_NOTE_TARGETS = {"competitor", "keyframe", "domain_ref", "free_kit", "general"}
+
+
+def _safe_rel_artifact_path(path_str: str) -> str:
+    """Allow only clean relative paths without traversal or URI schemes."""
+    raw = (path_str or "").strip().replace("\\", "/")
+    if not raw or ".." in raw or raw.startswith("/") or ":" in raw:
+        return ""
+    return raw
+
+
+def sanitize_user_notes_payload(raw_payload: Any) -> dict[str, Any]:
+    """Validate and normalize exported dashboard user_notes.json with strict length and key limits."""
+    if not isinstance(raw_payload, dict):
+        raise ValueError("user_notes.json must be a JSON object.")
+
+    general_note = sanitize_untrusted_text(str(raw_payload.get("general_note") or ""), max_len=2000).strip()
+    raw_items = raw_payload.get("notes")
+    if not isinstance(raw_items, list):
+        raw_items = []
+
+    cleaned_notes: list[dict[str, str]] = []
+    for idx, item in enumerate(raw_items[:200], start=1):
+        if not isinstance(item, dict):
+            continue
+        note_text = sanitize_untrusted_text(str(item.get("note") or ""), max_len=1000).strip()
+        label = sanitize_untrusted_text(str(item.get("label") or ""), max_len=160).strip()
+        evidence_id = sanitize_untrusted_text(str(item.get("evidence_id") or ""), max_len=48).strip()
+        if not note_text and not label and not evidence_id:
+            continue
+        raw_dec = str(item.get("decision") or "note").strip().lower()
+        decision = raw_dec if raw_dec in _ALLOWED_NOTE_DECISIONS else "note"
+        raw_tgt = str(item.get("target_type") or "general").strip().lower()
+        target_type = raw_tgt if raw_tgt in _ALLOWED_NOTE_TARGETS else "general"
+        note_id = sanitize_untrusted_text(str(item.get("id") or f"note-{idx:02d}"), max_len=64).strip() or f"note-{idx:02d}"
+        updated_at = sanitize_untrusted_text(str(item.get("updated_at") or ""), max_len=48).strip()
+        cleaned_notes.append({
+            "id": note_id,
+            "evidence_id": evidence_id,
+            "target_type": target_type,
+            "label": label,
+            "decision": decision,
+            "note": note_text,
+            "updated_at": updated_at,
+        })
+
+    return {
+        "schema_version": "1.4.0",
+        "general_note": general_note,
+        "notes": cleaned_notes,
+    }
+
+
+def save_sanitized_user_notes(raw_payload: Any, run_dir: Path) -> Path:
+    """Validate and save user_notes.json safely inside run_dir."""
+    normalized = sanitize_user_notes_payload(raw_payload)
+    out_path = safe_join(run_dir, "user_notes.json")
+    out_path.write_text(json.dumps(normalized, ensure_ascii=False, indent=2), encoding="utf-8")
+    return out_path
+
+
+def load_user_notes(run_dir: Path) -> dict[str, Any]:
+    """Load and validate campaign user_notes.json if present; return empty structure otherwise."""
+    notes_path = safe_join(run_dir, "user_notes.json")
+    if not notes_path.exists() or not notes_path.is_file():
+        return {"schema_version": "1.4.0", "general_note": "", "notes": []}
+    try:
+        if notes_path.stat().st_size > 262_144:
+            return {"schema_version": "1.4.0", "general_note": "", "notes": []}
+        raw = json.loads(notes_path.read_text(encoding="utf-8"))
+        return sanitize_user_notes_payload(raw)
+    except Exception:  # noqa: BLE001
+        return {"schema_version": "1.4.0", "general_note": "", "notes": []}
+
+
+def _resolve_evidence_confidence(run: TeardownRun) -> dict[str, Any]:
+    """Return cross_analysis.evidence_confidence, computing a fallback if callers built TeardownRun manually."""
+    ca = run.cross_analysis or {}
+    existing = ca.get("evidence_confidence")
+    if isinstance(existing, dict) and "level" in existing:
+        return existing
+    total_frames = sum(len(v.frames) for c in run.competitors for v in c.youtube_videos)
+    avg_ev = (
+        round(sum(c.signals.evidence_score for c in run.competitors) / len(run.competitors), 1)
+        if run.competitors
+        else 0.0
+    )
+    return compute_evidence_confidence(
+        competitors=run.competitors,
+        avg_evidence_score=avg_ev,
+        total_gameplay_frames=total_frames,
+        domain_evidence_count=len(run.domain_evidence),
+        domain_reference_count=len(run.domain_references),
+        official_only=run.official_only,
+    )
+
+
+def build_agent_handoff(
+    run: TeardownRun,
+    run_dir: Path,
+    user_notes: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build compact, prompt-injection-isolated agent_handoff.json excluding raw scraped descriptions, reviews, and web snippets."""
+    ca = run.cross_analysis or {}
+    brief = run.idea_brief
+    confidence = _resolve_evidence_confidence(run)
+    notes_obj = user_notes if isinstance(user_notes, dict) else load_user_notes(run_dir)
+    tech_prof = get_tech_profile(brief.selected_tech) if brief and brief.selected_tech else None
+
+    comp_entries: list[dict[str, Any]] = []
+    for c in run.competitors:
+        sig = c.signals
+        storyboards: list[str] = []
+        keyframe_ids: list[str] = []
+        for v_idx, vid in enumerate(c.youtube_videos, start=1):
+            for sb in vid.storyboard_paths:
+                rel = _safe_rel_artifact_path(f"apps/{c.folder_name}/{sb}")
+                if rel:
+                    storyboards.append(rel)
+            for kf in vid.frames:
+                keyframe_ids.append(f"EV-FRAME-{v_idx:02d}-{kf.index:02d}")
+        comp_entries.append({
+            "folder_name": c.folder_name,
+            "store": c.store,
+            "app_id": c.app_id,
+            "title": sanitize_untrusted_text(c.title, max_len=120),
+            "product_mode": c.product_mode,
+            "rating": c.rating,
+            "ratings_count": c.ratings_count,
+            "installs": c.installs,
+            "monetization_model": sig.monetization_model,
+            "evidence_score": sig.evidence_score,
+            "has_subscription": sig.has_subscription,
+            "has_remove_ads": sig.has_remove_ads,
+            "has_battle_pass": sig.has_battle_pass,
+            "detected_ad_formats": list(sig.detected_ad_formats),
+            "retention_hooks": list(sig.retention_hooks),
+            "friction_theme_keys": list(sig.ux_friction_themes.keys()),
+            "praise_theme_keys": list(sig.praise_themes.keys()),
+            "ad_complaint_ratio_pct": sig.ad_complaint_ratio_pct,
+            "paywall_complaint_ratio_pct": sig.paywall_complaint_ratio_pct,
+            "palette_hexes": [s.hex for s in c.combined_palette[:6]],
+            "visual_files": {
+                "palette_card": _safe_rel_artifact_path(f"apps/{c.folder_name}/{c.palette_card_path}") if c.palette_card_path else "",
+                "screenshots_sheet": _safe_rel_artifact_path(f"apps/{c.folder_name}/{c.screenshots_sheet_path}") if c.screenshots_sheet_path else "",
+                "storyboards": storyboards,
+            },
+            "evidence_ids": {
+                "store": "EV-STORE-01",
+                "keyframes": keyframe_ids,
+                "web_sources": [w.evidence_id for w in c.web_evidence if w.evidence_id],
+            },
+            "report_files": {
+                "teardown_report": _safe_rel_artifact_path(f"apps/{c.folder_name}/teardown_report.md"),
+                "evidence_json": _safe_rel_artifact_path(f"apps/{c.folder_name}/evidence.json"),
+            },
+        })
+
+    verified_counts = {
+        "competitors": len(run.competitors),
+        "gameplay_keyframes": confidence.get("total_gameplay_frames", 0),
+        "domain_sources": len(run.domain_evidence),
+        "domain_reference_images": len([r for r in run.domain_references if r.downloaded]),
+        "free_asset_kits": len(run.free_asset_kits),
+        "user_steering_notes": len(notes_obj.get("notes") or []),
+    }
+
+    return {
+        "schema_version": "1.4.0",
+        "security_boundary": "structured_artifacts_only_no_raw_scraped_text",
+        "run_id": run.run_id,
+        "campaign_name": run.campaign_name,
+        "product_mode": str(ca.get("dominant_mode") or run.product_mode),
+        "workflow_mode": run.workflow_mode,
+        "official_only": run.official_only,
+        "country": run.country,
+        "lang": run.lang,
+        "created_at": run.created_at,
+        "tech_decision": {
+            "selected_tech": brief.selected_tech if brief else "",
+            "tech_name": tech_prof.name if tech_prof else "",
+            "complexity": tech_prof.complexity if tech_prof else "",
+            "license_cost": tech_prof.license_cost if tech_prof else "",
+            "asset_formats": list(tech_prof.asset_formats) if tech_prof else [],
+            "architecture_notes": list(tech_prof.architecture_notes) if tech_prof else [],
+        },
+        "idea_scope": {
+            "core_subject": brief.core_subject if brief else "",
+            "theme_label": brief.theme_label if brief else "",
+            "mechanic_query": brief.mechanic_query if brief else run.query,
+            "famous_brands": list(brief.famous_brands) if brief else [],
+        },
+        "spike_questions": list(run.spike_questions),
+        "evidence_confidence": confidence,
+        "verified_vs_assumptions": {
+            "verified_artifact_counts": verified_counts,
+            "missing_signals": list(confidence.get("reasons") or []),
+            "recommended_prototype_mode": confidence.get("recommended_prototype_mode", "vertical_slice"),
+            "assumption_guardrail": (
+                "LOW_EVIDENCE active: mark missing mechanics, HUD layouts, and monetization timings explicitly as assumptions and scope Prototype Gate to a narrow 1-2 assumption test slice."
+                if confidence.get("is_low_evidence")
+                else "Anchor blueprint claims to verified Evidence IDs and flag any unverified choice explicitly as an assumption."
+            ),
+        },
+        "color_tokens": {
+            "competitor_hexes": list(ca.get("sample_dominant_hexes") or [])[:10],
+            "real_world_subject_hexes": [s.hex for s in run.domain_palette[:8]],
+            "color_temperature_mix": dict(ca.get("color_temperature_mix") or {}),
+        },
+        "domain_visuals": {
+            "reference_sheet": _safe_rel_artifact_path(run.domain_reference_sheet_path),
+            "palette_card": _safe_rel_artifact_path(run.domain_palette_card_path),
+            "references": [
+                {
+                    "evidence_id": r.evidence_id,
+                    "category": r.category,
+                    "subject_label": sanitize_untrusted_text(r.subject_label, max_len=120),
+                    "local_path": _safe_rel_artifact_path(r.local_path),
+                    "dominant_colors": list(r.dominant_colors[:3]),
+                }
+                for r in run.domain_references
+                if r.downloaded and r.local_path
+            ],
+            "domain_evidence_ids": [d.evidence_id for d in run.domain_evidence if d.evidence_id],
+        },
+        "free_kits": [
+            {
+                "evidence_id": k.evidence_id,
+                "category": k.category,
+                "name": k.name,
+                "source": k.source,
+                "license": k.license,
+                "formats": list(k.formats),
+                "url": k.url,
+            }
+            for k in run.free_asset_kits
+        ],
+        "competitors": comp_entries,
+        "user_steering_notes": notes_obj,
+        "deliverable_files": {
+            "general_report": "GENEL_TEARDOWN_RAPORU.md",
+            "domain_report": "DOMAIN_ARASTIRMASI.md",
+            "free_kits_report": "FREE_ASSET_VE_KIT_REHBERI.md",
+            "design_blueprint": "TASARIM_BLUEPRINT.md",
+            "prototype_plan": "PROTOTIP_VE_TAM_SURUM_PLANI.md",
+            "dashboard_html": "dashboard.html",
+            "agent_handoff": "agent_handoff.json",
+        },
+    }
 
 
 def build_evidence_ledger(record: CompetitorRecord) -> dict[str, Any]:
@@ -462,12 +714,19 @@ Bu doküman, rakip uygulama analizinden ayrı olarak tasarlanacak fikrin **gerç
 
 
 def write_campaign_reports(run: TeardownRun, run_dir: Path) -> None:
-    """Write GENEL_TEARDOWN_RAPORU.md, DOMAIN_ARASTIRMASI.md, FREE_ASSET_VE_KIT_REHBERI.md, TASARIM_BLUEPRINT.md, and indices."""
+    """Write GENEL_TEARDOWN_RAPORU.md, DOMAIN_ARASTIRMASI.md, FREE_ASSET_VE_KIT_REHBERI.md, TASARIM_BLUEPRINT.md, PROTOTIP_VE_TAM_SURUM_PLANI.md, agent_handoff.json, and indices."""
     ca = run.cross_analysis
     comps = run.competitors
     brief = run.idea_brief
+    confidence = _resolve_evidence_confidence(run)
+    if "evidence_confidence" not in ca:
+        ca["evidence_confidence"] = confidence
+    user_notes = load_user_notes(run_dir)
+    conf_level = str(confidence.get("level") or "medium").upper()
+    is_low_ev = bool(confidence.get("is_low_evidence"))
+    conf_badge = "LOW_EVIDENCE (Varsayım Test Modu)" if is_low_ev else f"{conf_level} (Kanıt Destekli)"
 
-    # 1. run_config.json & apps_index.json
+    # 1. run_config.json, apps_index.json, and prompt-injection-isolated agent_handoff.json
     safe_join(run_dir, "run_config.json").write_text(
         json.dumps({
             "run_id": run.run_id,
@@ -482,6 +741,9 @@ def write_campaign_reports(run: TeardownRun, run_dir: Path) -> None:
             "max_frames": run.max_frames,
             "created_at": run.created_at,
             "official_only": run.official_only,
+            "workflow_mode": run.workflow_mode,
+            "spike_questions": run.spike_questions,
+            "evidence_confidence": confidence,
             "competitor_count": len(comps),
             "idea": brief.raw_idea if brief else "",
             "selected_tech": brief.selected_tech if brief else "",
@@ -497,6 +759,11 @@ def write_campaign_reports(run: TeardownRun, run_dir: Path) -> None:
     )
     safe_join(run_dir, "apps_index.json").write_text(
         json.dumps(run.to_dict(), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    handoff_payload = build_agent_handoff(run, run_dir, user_notes=user_notes)
+    safe_join(run_dir, "agent_handoff.json").write_text(
+        json.dumps(handoff_payload, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
 
@@ -539,16 +806,27 @@ def write_campaign_reports(run: TeardownRun, run_dir: Path) -> None:
             return f"- {empty_msg}"
         return "\n".join(f"- **{k}:** {v}" for k, v in d.items())
 
+    low_ev_alert = ""
+    if is_low_ev:
+        reasons_str = ", ".join(f"`{r}`" for r in (confidence.get("reasons") or [])) or "`thin_evidence`"
+        actions_md = "\n".join(f"- {a}" for a in (confidence.get("recovery_actions") or []))
+        low_ev_alert = (
+            f"\n> **LOW_EVIDENCE Uyarısı:** Kanıt kapsamı zayıf ({reasons_str}). "
+            "Eksik metrikleri kesin gerçekmiş gibi yazma; `TASARIM_BLUEPRINT.md` içinde açıkça **Varsayım (Assumption)** olarak işaretle ve Prototype Gate'i dar bir varsayım testine odakla.\n"
+            f"{actions_md}\n"
+        )
+
     genel_md = f"""# Genel Rakip Teardown & Ürün Zekası Raporu: {run.campaign_name}
 
 - **Proje Fikri:** {brief.raw_idea if brief and brief.raw_idea else "-"}
-- **Seçilen Teknoloji:** `{brief.selected_tech if brief and brief.selected_tech else "Belirtilmedi"}`
+- **Seçilen Teknoloji:** `{brief.selected_tech if brief and brief.selected_tech else "Belirtilmedi"}` | **İş Akışı Modu:** `{run.workflow_mode}`
 - **Rakip Mekanik Sorgusu:** `{run.query or "Direct Targets"}`
 - **Bölge / Dil:** `{run.country.upper()} / {run.lang}` | **Baskın Mod:** `{ca.get("dominant_mode", run.product_mode)}` | **Uyumluluk Modu:** `{"official-only (Resmi API'ler)" if run.official_only else "standard (Lokal Araştırma)"}`
+- **Kanıt Güveni (Evidence Confidence):** **{conf_badge}** (Ortalama Skor: `{confidence.get("avg_evidence_score", 0)}/100`)
 - **Analiz Edilen Rakip:** **{len(comps)}** | **Toplam Video Karesi:** **{ca.get("total_gameplay_frames", 0)}** | **Web Kanıtı:** **{ca.get("total_web_evidence_sources", 0)}** | **Domain Kanıtı:** **{len(run.domain_evidence)}** | **Gerçek Hayat / Marka Referans Görseli:** **{len(run.domain_references)}** | **Ücretsiz Kit:** **{len(run.free_asset_kits)}**
-- **İlgili Raporlar:** `DOMAIN_ARASTIRMASI.md` | `FREE_ASSET_VE_KIT_REHBERI.md` | `TASARIM_BLUEPRINT.md` | `PROTOTIP_VE_TAM_SURUM_PLANI.md` | `dashboard.html`{f" | `{run.domain_reference_sheet_path}`" if run.domain_reference_sheet_path else ""}
+- **İlgili Raporlar:** `agent_handoff.json` | `DOMAIN_ARASTIRMASI.md` | `FREE_ASSET_VE_KIT_REHBERI.md` | `TASARIM_BLUEPRINT.md` | `PROTOTIP_VE_TAM_SURUM_PLANI.md` | `dashboard.html`{f" | `{run.domain_reference_sheet_path}`" if run.domain_reference_sheet_path else ""}
 - **Medya Hijyeni:** İnceleme tamamlandıktan sonra indirilen 3. parti medya dosyalarını silip yalnızca raporları korumak için: `app-teardown purge-media "{run_dir.name}"`
-
+{low_ev_alert}
 ## 1. Rakip Karşılaştırma Matrisi
 | Uygulama / Oyun | Mağaza | Mod | Puan & Hacim | Gelir Modeli | Kare Kanıtı | Web Kanıtı | Baskın Palet | Kanıt Skoru |
 | :--- | :--- | :--- | :--- | :--- | ---: | ---: | :--- | ---: |
@@ -602,24 +880,73 @@ def write_campaign_reports(run: TeardownRun, run_dir: Path) -> None:
         for k in run.free_asset_kits[:16]
     ] or ["- `FREE_ASSET_VE_KIT_REHBERI.md` dosyasındaki kitleri buraya eşleştir."]
 
+    spike_block = ""
+    if run.spike_questions:
+        sq_rows = "\n".join(
+            f"| Q{idx} | {q.replace('|', '/')} | *(Ajan kanıt ID'si veya varsayım durumu ile yanıtlar)* |"
+            for idx, q in enumerate(run.spike_questions, start=1)
+        )
+        spike_block = (
+            "\n### Spike-First Prototip Soruları (Bu Teardown'ın Yanıtlayacağı Sorular)\n"
+            "| ID | Prototipten Doğan Soru | Kanıtlı Yanıt / Karar (`EV-*`) |\n"
+            "| :--- | :--- | :--- |\n"
+            f"{sq_rows}\n"
+        )
+
+    user_notes_block = ""
+    pinned_notes = user_notes.get("notes") or []
+    gen_note = user_notes.get("general_note") or ""
+    if pinned_notes or gen_note:
+        note_lines: list[str] = []
+        if gen_note:
+            note_lines.append(f"- **Genel Yönlendirme Notu:** {gen_note}")
+        for n in pinned_notes:
+            ev_tag = f"`{n['evidence_id']}` " if n.get("evidence_id") else ""
+            lbl = f"**{n['label']}** " if n.get("label") else ""
+            dec = str(n.get("decision") or "note").upper()
+            note_lines.append(f"- **[{dec}]** {ev_tag}{lbl}: {n.get('note') or '-'}")
+        user_notes_block = (
+            "\n### Kullanıcı Dashboard Yönlendirme Notları (`user_notes.json`)\n"
+            + "\n".join(note_lines)
+            + "\n"
+        )
+
+    missing_signals = confidence.get("reasons") or []
+    assumptions_rows = [
+        f"| Rakip Örneklemi | {'Doğrulandı (' + str(len(comps)) + ' rakip)' if len(comps) >= 2 else 'Zayıf / Eksik (' + str(len(comps)) + ' rakip)'} | {'EV-STORE-01' if comps else 'Varsayım — ek rakip ekle'} |",
+        f"| Oynanış / UI Kare Kanıtı | {'Doğrulandı (' + str(ca.get('total_gameplay_frames', 0)) + ' kare)' if ca.get('total_gameplay_frames', 0) > 0 else 'Eksik (0 kare)'} | {'EV-FRAME-*' if ca.get('total_gameplay_frames', 0) > 0 else 'Varsayım — yerel klip için extract-video kullan'} |",
+        f"| Gerçek Hayat Konu & Görsel Referans | {'Doğrulandı (' + str(len(run.domain_evidence)) + ' kaynak, ' + str(len(run.domain_references)) + ' foto)' if (run.domain_evidence or run.domain_references) else 'Eksik'} | {'EV-DOM-* / EV-REF-*' if (run.domain_evidence or run.domain_references) else 'Varsayım — research-domain çalıştır'} |",
+        f"| Ücretsiz Asset & SDK Kitleri | {'Doğrulandı (' + str(len(run.free_asset_kits)) + ' kit)' if run.free_asset_kits else 'Eksik'} | {'EV-KIT-*' if run.free_asset_kits else 'Varsayım'} |",
+    ]
+    missing_summary = ", ".join(f"`{m}`" for m in missing_signals) or "Belirgin kanıt açığı yok"
+
     blueprint_md = f"""# Uçtan Uca Uygulama / Oyun Tasarım Blueprint'i: {run.campaign_name}
 
-Bu doküman; incelenen **{len(comps)} popüler rakibin** mağaza verileri, YouTube kare analizleri, **domain konu araştırması** (`DOMAIN_ARASTIRMASI.md`) ve **ücretsiz üretim kitleri** (`FREE_ASSET_VE_KIT_REHBERI.md`) birleştirilerek sıfırdan üretime alınabilecek eksiksiz tasarım planını sunar.
+Bu doküman; incelenen **{len(comps)} popüler rakibin** mağaza verileri, YouTube kare analizleri, **domain konu araştırması** (`DOMAIN_ARASTIRMASI.md`), **ücretsiz üretim kitleri** (`FREE_ASSET_VE_KIT_REHBERI.md`) ve ham dış veriden izole edilmiş **`agent_handoff.json`** birleştirilerek sıfırdan üretime alınabilecek tasarım planını sunar.
 
 ## 0. Fikir, Araştırma Ayrımı & Teknoloji Kararı
 - **Ham Ürün Fikri:** {brief.raw_idea if brief and brief.raw_idea else (run.query or run.campaign_name)}
+- **İş Akışı Modu:** `{run.workflow_mode}` | **Kanıt Güveni:** **{conf_badge}** (Ortalama Skor: `{confidence.get("avg_evidence_score", 0)}/100`)
+- **Ajan Aktarım Dosyası (Prompt-Injection İzoleli):** `agent_handoff.json`
 - **Rakip Benchmark Ekseni (Mekanik):** `{brief.mechanic_query if brief else run.query}`
 - **Gerçek Hayat Ana Konusu (Subject):** `{brief.core_subject if brief and brief.core_subject else (brief.theme_label if brief else "-")}`
 - **İncelenen Ünlü Gerçek Hayat Markaları:** {", ".join(f"`{b}`" for b in (brief.famous_brands if brief else [])) or "-"}
 - **Gerçek Hayat Görsel Referans Panosu:** `{run.domain_reference_sheet_path or "-"}` ({len(run.domain_references)} fotoğraf) | **Gerçek Hayat Renk Kartelası:** `{run.domain_palette_card_path or "-"}`
 
-{tech_block}
+{tech_block}{spike_block}{user_notes_block}
 
 <!-- AGENT_BLUEPRINT_START -->
-## 1. Konumlandırma & Farklılaşma Tezi
+## 1. Konumlandırma, Farklılaşma Tezi & Doğrulanmış Kanıt vs. Varsayımlar
 - **Hedef Kategori & Mod:** `{ca.get("dominant_mode", run.product_mode)}`
 - **Rakiplerin Ortak Zayıf Noktaları (Bizim Avantajımız):** {", ".join(ca.get("shared_ux_frictions", {}).keys()) or "(Ajan incelemesi sonrası doldurulacak)"}
+- **Eksik Kanıt Sinyalleri:** {missing_summary}
 - **Tek Cümlelik Ürün Vaadi:** *(Ajan, kullanıcının fikrine ve rakip boşluklarına göre doldurur.)*
+
+### Doğrulanmış Kanıt vs. Doğrulanmamış Varsayımlar (Verified vs. Unverified Assumptions)
+| Boyut | Durum | Kanıt / Varsayım Notu |
+| :--- | :--- | :--- |
+{chr(10).join(assumptions_rows)}
+| *(Ajan Ek Varsayımı)* | Varsayım | *(Kanıtı olmayan mekanik, HUD veya fiyat kararını burada açıkça işaretle ve Prototype Gate'te test et.)* |
 
 ## 2. Gerçek Hayat Konusu, Domain Kuralları & Marka Referansları (`DOMAIN_ARASTIRMASI.md` + `EV-REF-XX`)
 - **Nedir & Gerçek Hayat Karşılığı:** *(Ürünün gerçek dünyadaki tanımı ve hangi somut gerçek deneyime denk geldiği.)*
@@ -704,14 +1031,33 @@ Bu doküman; incelenen **{len(comps)} popüler rakibin** mağaza verileri, YouTu
             "| QA, Performans & Yayın | Lokal çalıştırma ve temel smoke test | Birim/widget testleri, çoklu cihaz yerleşim QA'i, hata yakalama ve iOS/Android mağaza yayın paketi |"
         )
 
+    low_ev_proto_banner = ""
+    if is_low_ev:
+        low_ev_proto_banner = (
+            "\n> **LOW_EVIDENCE Modu Aktif (Varsayım Test Prototipi / Assumption Spike):** "
+            "Rakip veya video kanıtı zayıf olduğu için bu prototip tam bir vertical slice gibi davranmamalıdır. "
+            "Kapsamı yalnızca en riskli 1-2 varsayımı (ör. kontrol hissi, temel akış netliği veya HUD okunabilirliği) doğrulayacak en küçük deneysel slice'a daralt; "
+            "ek görsel kanıt gerekirse kendi kısa ekran kaydını `app-teardown extract-video` ile ekle veya `dashboard.html` üzerinden notlarını dışa aktar.\n"
+        )
+
+    proto_notes_md = ""
+    if pinned_notes or gen_note:
+        lines_p = [f"- **Genel Yönlendirme:** {gen_note}"] if gen_note else []
+        for n in pinned_notes:
+            ev_t = f"`{n['evidence_id']}` " if n.get("evidence_id") else ""
+            lines_p.append(f"- **[{str(n.get('decision') or 'note').upper()}]** {ev_t}{n.get('label') or ''}: {n.get('note') or '-'}")
+        proto_notes_md = "\n### Dashboard'dan Aktarılan Kullanıcı Notları (`user_notes.json`)\n" + "\n".join(lines_p) + "\n"
+
     proto_md = f"""# Prototip & Tam Sürüm Yol Haritası (Geri Bildirim Kapısı): {run.campaign_name}
 
-Bu doküman, araştırma ve tasarım raporları tamamlandıktan sonra **hızlı çalışan prototip -> kullanıcı geri bildirimi -> tam sürüm uçtan uca geliştirme** akışını yönetir.
+Bu doküman, araştırma ve tasarım raporları tamamlandıktan sonra **hızlı çalışan prototip -> kullanıcı geri bildirimi -> Throwaway vs. Keep/Refactor kararı -> tam sürüm uçtan uca geliştirme** akışını yönetir.
 
 - **Proje Fikri:** {brief.raw_idea if brief and brief.raw_idea else (run.query or run.campaign_name)}
-- **Seçilen Teknoloji:** `{tech_name}`
+- **Seçilen Teknoloji:** `{tech_name}` | **İş Akışı Modu:** `{run.workflow_mode}`
 - **Ürün Modu:** `{resolved_mode}` | **Gerçek Hayat Konusu:** `{subject_label}`
-- **İlgili Raporlar:** `GENEL_TEARDOWN_RAPORU.md` | `DOMAIN_ARASTIRMASI.md` | `FREE_ASSET_VE_KIT_REHBERI.md` | `TASARIM_BLUEPRINT.md`
+- **Kanıt Güveni:** **{conf_badge}** | **Önerilen Prototip Tipi:** `{confidence.get("recommended_prototype_mode", "vertical_slice")}`
+- **İlgili Raporlar:** `agent_handoff.json` | `GENEL_TEARDOWN_RAPORU.md` | `DOMAIN_ARASTIRMASI.md` | `FREE_ASSET_VE_KIT_REHBERI.md` | `TASARIM_BLUEPRINT.md`
+{low_ev_proto_banner}{proto_notes_md}
 
 ---
 
@@ -741,13 +1087,27 @@ Prototip tamamlandıktan sonra kullanıcıya tam sürümde eklenecek her katman 
 
 ---
 
-## 3. Kullanıcı Geri Bildirim & Revizyon Kapısı (Tam Sürümden Önce ZORUNLU)
+## 3. Prototip Kod Kararı: Çöpe At / Yeniden Yaz / Koru (Throwaway vs. Keep / Refactor Checklist)
+
+Çöpe atılmak üzere yapılan hızlı bir prototipin fark edilmeden dağınık bir üretim koduna dönüşmesini engellemek için, tam sürüme geçmeden önce her katman için bilinçli karar işaretlenir:
+
+| Katman | Prototip Durumu | Karar (`Throwaway` / `Refactor` / `Keep`) | Tam Sürüm Eylemi |
+| :--- | :--- | :--- | :--- |
+| Çekirdek Döngü / Sahne İskeleti | Hızlı tek sahne veya düz script | `Refactor` | Modüler bileşen / veri odaklı yapıya böl |
+| UI / HUD Yerleşimi | Temel düzen ve geçici butonlar | `Refactor` | Safe-Area ve responsive UI kitine geçir |
+| Veri / State & Kayıt Katmanı | Bellek içi geçici state | `Throwaway` | Kalıcı Save-Load / temiz şema ile sıfırdan yaz |
+| Geçici Sanat, Model & Ses | Basit şekiller veya placeholder | `Throwaway` | `EV-KIT-XX` ve özgün stilize varlıklarla değiştir |
+| Monetizasyon & SDK Yer Tutucuları | Mock buton / paywall maketi | `Throwaway` | Gerçek SDK / billing akışını izole servis olarak kur |
+
+---
+
+## 4. Kullanıcı Geri Bildirim & Revizyon Kapısı (Tam Sürümden Önce ZORUNLU)
 
 Prototip teslim edildikten sonra **tam sürüm kodlamasına geçmeden önce** kullanıcıya şu sorular sorulur:
 
 1. **Prototip Hissi & Akış:** Prototipte beğendiğin veya "şu kısım şöyle olsa daha iyi olur" dediğin mekanik, ekran yerleşimi, kontrol veya renk var mı?
 2. **Yeni Fikir & Eklemeler:** Tam sürüm listesine özellikle eklememi istediğin yeni özellik, mod, katman, ekran veya gelir fikri var mı?
-3. **Kapsam Sadeleştirme:** Tam sürüm planından çıkarmak veya v1.1'e ertelemek istediğin bir özellik var mı?
+3. **Kapsam & Kod Kararı:** Tam sürüm planından çıkarmak istediğin özellik veya sıfırdan temiz kurmamı istediğin prototip katmanı var mı?
 4. **Sonraki Adım Kararı:** Önce prototipte hızlı bir revizyon turu mu yapalım, yoksa **"her şey tamam, tam sürümü baştan sona yap"** onayıyla tam üretime mi geçelim?
 
 <!-- AGENT_USER_FEEDBACK_START -->
@@ -757,11 +1117,11 @@ Prototip teslim edildikten sonra **tam sürüm kodlamasına geçmeden önce** ku
 
 ---
 
-## 4. Tam Sürüm Uçtan Uca İnşa Kontrol Listesi (Onay Sonrası)
+## 5. Tam Sürüm Uçtan Uca İnşa Kontrol Listesi (Onay Sonrası)
 
 Kullanıcı **"her şey tamam, yap"** onayı verdiğinde ajan tüm uygulamayı/oyunu baştan sona inşa eder:
 
-- [ ] Onaylanan prototip geri bildirimleri ve `TASARIM_BLUEPRINT.md` kuralları tam mimariye işlendi
+- [ ] Onaylanan prototip geri bildirimleri, Throwaway/Refactor kararları ve `TASARIM_BLUEPRINT.md` kuralları tam mimariye işlendi
 - [ ] `DOMAIN_ARASTIRMASI.md` ve `EV-REF-XX` gerçek hayat/marka görsel çıkarımları özgün stilize içerik olarak üretildi
 - [ ] `FREE_ASSET_VE_KIT_REHBERI.md` (`EV-KIT-XX`) UI/UX, model, ses ve font varlıkları entegre edildi
 - [ ] Tüm ekranlar, çekirdek + meta döngü, ses/juice, kalıcı kayıt (Save/Load), monetizasyon ve retention katmanları tamamlandı

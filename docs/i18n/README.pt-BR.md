@@ -26,6 +26,10 @@
 
 ---
 
+## Feito para desenvolvedores solo (Escopo e Non-Goals)
+
+Esta ferramenta foi projetada intencionalmente como um **CLI local-first e servidor MCP stdio de pré-produção para desenvolvedores solo e criadores independentes** rodarem sob demanda na própria máquina. **Não é** um SaaS multi-tenant nem um serviço centralizado de scraping concorrente; times que precisem de uso compartilhado devem rodar instâncias locais por dev ou migrar para `--official-only`, cache compartilhado ou APIs comerciais licenciadas.
+
 ## O que faz
 
 - **Planejamento da ideia, escolha de tecnologia e separação mecânica/domínio (`plan-idea`):** Sugere 3 stacks (Godot 4, Unity 6, Phaser ou Flutter, React Native, Native) para você decidir antes de codar e separa rivais por mecânica da pesquisa real do tema.
@@ -33,7 +37,8 @@
 - **Kits gratuitos de UI/UX, modelos 3D/2D, áudio e SDKs (`find-kits`):** Reúne recursos `CC0`, `MIT` e `SIL OFL` (Kenney, KayKit, Quaternius, Poly Pizza, Freesound CC0, Godot AdMob, RevenueCat) em `FREE_ASSET_VE_KIT_REHBERI.md`.
 - **Descoberta Top 5 nas duas lojas (sem API keys):** Pesquisa no Google Play e Apple App Store com preços de IAP, anúncios e avaliações anonimizadas.
 - **YouTube, extração híbrida de quadros e paletas HEX (`yt-dlp` + `FFmpeg` + `Pillow`):** Baixa os primeiros 4 minutos de gameplay ou walkthrough, extrai 24 quadros, gera storyboards 3x4 e `color_palette_card.png`.
-- **Fluxo Protótipo -> Feedback -> Versão completa (`PROTOTIP_VE_TAM_SURUM_PLANI.md`):** Após os relatórios pergunta se você quer um protótipo rápido, mostra o que entra na versão final, coleta seu feedback e constrói o app completo só após sua confirmação.
+- **Handoff isolado (`agent_handoff.json`) e notas no `dashboard.html`:** Produz um `agent_handoff.json` compacto livre de textos raspados brutos; o painel local traz **Pin & Notes** para marcar quadros, concorrentes, fotos e kits, copiar o brief Markdown ou exportar `user_notes.json` (`rebuild --notes-file`).
+- **Prototype Gate, modo Spike-First e fallback `LOW_EVIDENCE`:** Aceita `--workflow-mode spike_first --questions` após um protótipo rápido, sinaliza evidência fraca com tabela de hipóteses e inclui checklist **Throwaway vs. Keep / Refactor** antes da versão completa.
 - **Modo oficial e limpeza de mídia (`--official-only`, `purge-media`):** Restringe consultas a APIs oficiais e abertas (Apple iTunes, Wikipedia, Wikimedia Commons, Openverse), respeita `robots.txt` e remove mídias de terceiros preservando seus relatórios Markdown.
 
 ## Instalação rápida
